@@ -1,3 +1,5 @@
+pub mod backup;
+mod partial;
 pub mod retention;
 
 use std::fs::{self, OpenOptions};
@@ -24,6 +26,7 @@ pub enum Error {
     NewerFormat,
     ChangedOutside,
     OtherVault,
+    BadCopy,
 }
 
 impl fmt::Display for Error {
@@ -37,6 +40,7 @@ impl fmt::Display for Error {
             Error::NewerFormat => f.write_str("Este cofre foi criado por uma versão mais nova do Lacre"),
             Error::ChangedOutside => f.write_str("O arquivo mudou fora do Lacre. Abra o cofre de novo"),
             Error::OtherVault => f.write_str("Este backup é de outro cofre"),
+            Error::BadCopy => f.write_str("A cópia saiu diferente do cofre e foi descartada"),
         }
     }
 }
@@ -204,6 +208,18 @@ fn connect(path: &Path) -> Result<Connection, Error> {
         "PRAGMA trusted_schema = OFF; PRAGMA secure_delete = ON; PRAGMA synchronous = EXTRA;",
     )?;
     Ok(connection)
+}
+
+fn connect_read_only(path: &Path) -> Result<Connection, Error> {
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let connection = Connection::open_with_flags(path, flags)?;
+    connection.execute_batch("PRAGMA trusted_schema = OFF;")?;
+    Ok(connection)
+}
+
+fn check_integrity(connection: &Connection) -> Result<(), Error> {
+    let result: String = connection.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+    if result == "ok" { Ok(()) } else { Err(Error::BadCopy) }
 }
 
 /// The unencrypted header. Two files with equal headers share the same data key.
