@@ -1,0 +1,35 @@
+[package]
+name = "lacre"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+# Capturas e inspeção pela linha de comando. Nunca ligar na versão de uso: abre um socket de inspeção.
+inspecao = ["rune/tooling"]
+
+[dependencies.rune]
+git = "https://github.com/anomalyco/rune"
+rev = "080b6271e3f0d3e15b2d7c0a718265217a6a8084"
+# Sem os padrões do Rune: eles incluem inspetor, corretor ortográfico e mídia.
+default-features = false
+features = [
+    "accessibility",
+    "cpu-boot",
+    "dbus",
+    "desktop-shell",
+    "embedded-sans",
+    "layer-effects",
+    "partial-damage",
+    "png",
+    "retained-paint",
+    "svg",
+    "text-edit",
+    "text-full",
+    "virtual-list",
+    "wayland-csd-title",
+    "wgsl-compiler",
+]
+
+[lints.rust]
+unsafe_code = "forbid"
