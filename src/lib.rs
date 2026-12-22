@@ -1,3 +1,2 @@
-pub mod crypto;
-pub mod model;
-pub mod vault;
+pub mod core;
+pub mod ui;

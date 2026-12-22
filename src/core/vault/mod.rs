@@ -5,8 +5,8 @@ use std::{fmt, io};
 
 use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior, params};
 
-use crate::crypto::{self, Cost, Key, SALT_LEN};
-use crate::model::{Id, Item};
+use crate::core::crypto::{self, Cost, Key, SALT_LEN};
+use crate::core::model::{Id, Item};
 
 /// "Lacr" in ASCII.
 const APPLICATION_ID: i32 = 0x4C61_6372;
@@ -247,52 +247,8 @@ fn item_context(id: &Id) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Content, Entry, Kind};
-    use zeroize::Zeroizing;
-
-    const LIGHT: Cost = Cost { memory_kib: 19 * 1024, passes: 1, lanes: 1 };
-    const PASSWORD: &str = "tamanduá-lilás-gosta-de-pão";
-    const OTHER: &str = "jabuti-varanda-82-chuva";
-
-    struct TempDir(PathBuf);
-
-    impl TempDir {
-        fn new() -> Self {
-            let name: String = new_id().iter().map(|b| format!("{b:02x}")).collect();
-            let path = std::env::temp_dir().join(format!("lacre-test-{name}"));
-            fs::create_dir(&path).unwrap();
-            TempDir(path)
-        }
-
-        fn vault(&self) -> PathBuf {
-            self.0.join("home.lacre")
-        }
-    }
-
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
-    fn new_id() -> Id {
-        crypto::random_bytes().unwrap()
-    }
-
-    fn login(name: &str, password: &str) -> Item {
-        Item::Entry(Entry {
-            name: name.into(),
-            folder: None,
-            created: 1,
-            updated: 2,
-            content: Content::Password {
-                username: "plain-username".into(),
-                site: "plain-site.example".into(),
-                password: Zeroizing::new(password.into()),
-                notes: Zeroizing::new("plain-notes".into()),
-            },
-        })
-    }
+    use crate::core::model::Kind;
+    use crate::core::testing::{LIGHT, OTHER, PASSWORD, TempDir, login, new_id};
 
     fn sorted(vault: &Vault) -> Vec<(Id, Item)> {
         let mut items = vault.items().unwrap();
