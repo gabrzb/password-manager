@@ -1,0 +1,400 @@
+use std::fs::{self, OpenOptions};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+use std::{fmt, io};
+
+use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior, params};
+
+use crate::crypto::{self, Cost, Key, SALT_LEN};
+use crate::model::{Id, Item};
+
+/// "Lacr" in ASCII.
+const APPLICATION_ID: i32 = 0x4C61_6372;
+const FORMAT: i32 = 1;
+const KEY_CONTEXT: &[u8] = b"lacre/1/key";
+
+#[derive(Debug)]
+pub enum Error {
+    Crypto(crypto::Error),
+    Sqlite(rusqlite::Error),
+    File(io::Error),
+    WeakPassword,
+    NotAVault,
+    NewerFormat,
+    ChangedOutside,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Error::Crypto(e) => e.fmt(f),
+            Error::Sqlite(e) => write!(f, "Falha no arquivo do cofre: {e}"),
+            Error::File(e) => write!(f, "Não foi possível usar o arquivo: {e}"),
+            Error::WeakPassword => f.write_str("Senha fraca. Use mais palavras ou caracteres"),
+            Error::NotAVault => f.write_str("Este arquivo não é um cofre do Lacre"),
+            Error::NewerFormat => f.write_str("Este cofre foi criado por uma versão mais nova do Lacre"),
+            Error::ChangedOutside => f.write_str("O arquivo mudou fora do Lacre. Abra o cofre de novo"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<crypto::Error> for Error {
+    fn from(e: crypto::Error) -> Self {
+        Error::Crypto(e)
+    }
+}
+
+impl From<rusqlite::Error> for Error {
+    fn from(e: rusqlite::Error) -> Self {
+        match e.sqlite_error_code() {
+            Some(ErrorCode::NotADatabase) => Error::NotAVault,
+            _ => Error::Sqlite(e),
+        }
+    }
+}
+
+impl From<io::Error> for Error {
+    fn from(e: io::Error) -> Self {
+        Error::File(e)
+    }
+}
+
+#[derive(PartialEq)]
+struct Fingerprint {
+    device: u64,
+    inode: u64,
+    size: u64,
+    modified: (i64, i64),
+}
+
+impl Fingerprint {
+    fn of(path: &Path) -> io::Result<Self> {
+        let m = fs::metadata(path)?;
+        Ok(Fingerprint {
+            device: m.dev(),
+            inode: m.ino(),
+            size: m.size(),
+            modified: (m.mtime(), m.mtime_nsec()),
+        })
+    }
+
+    fn check(&self, path: &Path) -> Result<(), Error> {
+        match Self::of(path) {
+            Ok(current) if current == *self => Ok(()),
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e.into()),
+            _ => Err(Error::ChangedOutside),
+        }
+    }
+}
+
+pub struct Vault {
+    connection: Connection,
+    key: Key,
+    path: PathBuf,
+    fingerprint: Fingerprint,
+}
+
+impl Vault {
+    /// Fails if the file already exists.
+    pub fn create(path: &Path, password: &str) -> Result<Self, Error> {
+        Self::create_with(path, password, Cost::DEFAULT)
+    }
+
+    fn create_with(path: &Path, password: &str, cost: Cost) -> Result<Self, Error> {
+        if !crypto::is_strong(password) {
+            return Err(Error::WeakPassword);
+        }
+        OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;
+        Self::initialize(path, password, cost).inspect_err(|_| {
+            let _ = fs::remove_file(path);
+        })
+    }
+
+    fn initialize(path: &Path, password: &str, cost: Cost) -> Result<Self, Error> {
+        let mut connection = connect(path)?;
+        let key = Key::random()?;
+        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.pragma_update(None, "application_id", APPLICATION_ID)?;
+        tx.pragma_update(None, "user_version", FORMAT)?;
+        tx.execute_batch(
+            "CREATE TABLE meta (
+                 id INTEGER PRIMARY KEY CHECK (id = 1),
+                 salt BLOB NOT NULL,
+                 memory_kib INTEGER NOT NULL,
+                 passes INTEGER NOT NULL,
+                 lanes INTEGER NOT NULL,
+                 key BLOB NOT NULL
+             ) STRICT;
+             CREATE TABLE items (id BLOB PRIMARY KEY, data BLOB NOT NULL) STRICT, WITHOUT ROWID;",
+        )?;
+        store_key(&tx, &key, password, cost)?;
+        tx.commit()?;
+        Ok(Vault { connection, key, fingerprint: Fingerprint::of(path)?, path: path.into() })
+    }
+
+    pub fn open(path: &Path, password: &str) -> Result<Self, Error> {
+        // Taken before reading, so a change during opening is caught by the first write.
+        let fingerprint = Fingerprint::of(path)?;
+        let connection = connect(path)?;
+        let application_id: i32 = connection.pragma_query_value(None, "application_id", |r| r.get(0))?;
+        if application_id != APPLICATION_ID {
+            return Err(Error::NotAVault);
+        }
+        let format: i32 = connection.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if format != FORMAT {
+            return Err(Error::NewerFormat);
+        }
+        let key = load_key(&connection, password)?;
+        Ok(Vault { connection, key, path: path.into(), fingerprint })
+    }
+
+    /// Fails if any item was tampered with, rather than hiding it.
+    pub fn items(&self) -> Result<Vec<(Id, Item)>, Error> {
+        let mut query = self.connection.prepare("SELECT id, data FROM items")?;
+        let mut rows = query.query([])?;
+        let mut items = Vec::new();
+        while let Some(row) = rows.next()? {
+            let id: Id = row.get(0)?;
+            let data: Vec<u8> = row.get(1)?;
+            let plain = crypto::decrypt(&self.key, &item_context(&id), &data)?;
+            items.push((id, Item::from_bytes(&plain).map_err(|_| crypto::Error::Unopened)?));
+        }
+        Ok(items)
+    }
+
+    /// Saves and deletes in a single transaction.
+    pub fn apply(&mut self, save: &[(Id, Item)], delete: &[Id]) -> Result<(), Error> {
+        let tx = self.connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        self.fingerprint.check(&self.path)?;
+        for (id, item) in save {
+            let data = crypto::encrypt(&self.key, &item_context(id), &item.to_bytes())?;
+            tx.execute("INSERT OR REPLACE INTO items (id, data) VALUES (?1, ?2)", params![id, data])?;
+        }
+        for id in delete {
+            tx.execute("DELETE FROM items WHERE id = ?1", [id])?;
+        }
+        tx.commit()?;
+        self.fingerprint = Fingerprint::of(&self.path)?;
+        Ok(())
+    }
+}
+
+fn connect(path: &Path) -> Result<Connection, Error> {
+    let connection = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    // No WAL: synced folders need the vault in a single file.
+    connection.execute_batch(
+        "PRAGMA trusted_schema = OFF; PRAGMA secure_delete = ON; PRAGMA synchronous = EXTRA;",
+    )?;
+    Ok(connection)
+}
+
+fn store_key(tx: &Transaction, key: &Key, password: &str, cost: Cost) -> Result<(), Error> {
+    let salt: [u8; SALT_LEN] = crypto::random_bytes()?;
+    let master = crypto::derive_key(password, &salt, cost)?;
+    let sealed = crypto::encrypt(&master, KEY_CONTEXT, key.as_bytes())?;
+    tx.execute(
+        "INSERT OR REPLACE INTO meta (id, salt, memory_kib, passes, lanes, key) VALUES (1, ?1, ?2, ?3, ?4, ?5)",
+        params![salt, cost.memory_kib, cost.passes, cost.lanes, sealed],
+    )?;
+    Ok(())
+}
+
+fn load_key(connection: &Connection, password: &str) -> Result<Key, Error> {
+    let (salt, cost, sealed): ([u8; SALT_LEN], Cost, Vec<u8>) =
+        connection.query_row("SELECT salt, memory_kib, passes, lanes, key FROM meta", [], |r| {
+            let cost = Cost { memory_kib: r.get(1)?, passes: r.get(2)?, lanes: r.get(3)? };
+            Ok((r.get(0)?, cost, r.get(4)?))
+        })?;
+    let master = crypto::derive_key(password, &salt, cost)?;
+    Ok(Key::from_slice(&crypto::decrypt(&master, KEY_CONTEXT, &sealed)?)?)
+}
+
+/// Binds data to its id, so swapping two rows is detected.
+fn item_context(id: &Id) -> Vec<u8> {
+    [b"lacre/1/item/", &id[..]].concat()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Content, Entry, Kind};
+    use zeroize::Zeroizing;
+
+    const LIGHT: Cost = Cost { memory_kib: 19 * 1024, passes: 1, lanes: 1 };
+    const PASSWORD: &str = "tamanduá-lilás-gosta-de-pão";
+    const OTHER: &str = "jabuti-varanda-82-chuva";
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            let name: String = new_id().iter().map(|b| format!("{b:02x}")).collect();
+            let path = std::env::temp_dir().join(format!("lacre-test-{name}"));
+            fs::create_dir(&path).unwrap();
+            TempDir(path)
+        }
+
+        fn vault(&self) -> PathBuf {
+            self.0.join("home.lacre")
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn new_id() -> Id {
+        crypto::random_bytes().unwrap()
+    }
+
+    fn login(name: &str, password: &str) -> Item {
+        Item::Entry(Entry {
+            name: name.into(),
+            folder: None,
+            created: 1,
+            updated: 2,
+            content: Content::Password {
+                username: "plain-username".into(),
+                site: "plain-site.example".into(),
+                password: Zeroizing::new(password.into()),
+                notes: Zeroizing::new("plain-notes".into()),
+            },
+        })
+    }
+
+    fn sorted(vault: &Vault) -> Vec<(Id, Item)> {
+        let mut items = vault.items().unwrap();
+        items.sort_by_key(|(id, _)| *id);
+        items
+    }
+
+    fn tamper(path: &Path, sql: &str) {
+        Connection::open(path).unwrap().execute_batch(sql).unwrap();
+    }
+
+    #[test]
+    fn saves_reopens_updates_and_deletes() {
+        let dir = TempDir::new();
+        let (a, b) = (new_id(), new_id());
+        let folder = (new_id(), Item::Folder { name: "Casa".into(), kind: Kind::Password });
+        let mut vault = Vault::create_with(&dir.vault(), PASSWORD, LIGHT).unwrap();
+        vault.apply(&[(a, login("A", "one")), (b, login("B", "two")), folder.clone()], &[]).unwrap();
+        vault.apply(&[(a, login("A", "three"))], &[b]).unwrap();
+        drop(vault);
+
+        let mut expected = vec![(a, login("A", "three")), folder];
+        expected.sort_by_key(|(id, _)| *id);
+        assert!(sorted(&Vault::open(&dir.vault(), PASSWORD).unwrap()) == expected);
+    }
+
+    #[test]
+    fn wrong_password_does_not_open() {
+        let dir = TempDir::new();
+        Vault::create_with(&dir.vault(), PASSWORD, LIGHT).unwrap();
+        assert!(matches!(Vault::open(&dir.vault(), OTHER), Err(Error::Crypto(crypto::Error::Unopened))));
+    }
+
+    #[test]
+    fn create_rejects_weak_passwords_and_existing_files() {
+        let dir = TempDir::new();
+        assert!(matches!(Vault::create_with(&dir.vault(), "123456", LIGHT), Err(Error::WeakPassword)));
+        assert!(!dir.vault().exists());
+        fs::write(dir.vault(), "precious").unwrap();
+        assert!(matches!(Vault::create_with(&dir.vault(), PASSWORD, LIGHT), Err(Error::File(_))));
+        assert_eq!(fs::read(dir.vault()).unwrap(), b"precious");
+    }
+
+    #[test]
+    fn only_the_owner_can_read_the_file() {
+        let dir = TempDir::new();
+        Vault::create_with(&dir.vault(), PASSWORD, LIGHT).unwrap();
+        assert_eq!(fs::metadata(dir.vault()).unwrap().mode() & 0o777, 0o600);
+    }
+
+    #[test]
+    fn open_never_creates_files_and_rejects_other_formats() {
+        let dir = TempDir::new();
+        let path = dir.vault();
+        assert!(matches!(Vault::open(&path, PASSWORD), Err(Error::File(_))));
+        assert!(!path.exists());
+
+        fs::write(&path, "x".repeat(4096)).unwrap();
+        assert!(matches!(Vault::open(&path, PASSWORD), Err(Error::NotAVault)));
+
+        fs::remove_file(&path).unwrap();
+        tamper(&path, "CREATE TABLE t (x)");
+        assert!(matches!(Vault::open(&path, PASSWORD), Err(Error::NotAVault)));
+
+        fs::remove_file(&path).unwrap();
+        Vault::create_with(&path, PASSWORD, LIGHT).unwrap();
+        tamper(&path, "PRAGMA user_version = 2");
+        assert!(matches!(Vault::open(&path, PASSWORD), Err(Error::NewerFormat)));
+    }
+
+    #[test]
+    fn nothing_readable_reaches_the_file() {
+        let dir = TempDir::new();
+        let mut vault = Vault::create_with(&dir.vault(), PASSWORD, LIGHT).unwrap();
+        vault.apply(&[(new_id(), login("plain-name", "plain-password"))], &[]).unwrap();
+        let bytes = fs::read(dir.vault()).unwrap();
+        for text in ["plain-", "tamandu", "username"] {
+            assert!(!bytes.windows(text.len()).any(|w| w == text.as_bytes()), "{text}");
+        }
+    }
+
+    #[test]
+    fn detects_swapped_and_altered_items() {
+        let dir = TempDir::new();
+        let mut vault = Vault::create_with(&dir.vault(), PASSWORD, LIGHT).unwrap();
+        vault.apply(&[([1; 16], login("A", "one")), ([2; 16], login("B", "two"))], &[]).unwrap();
+        drop(vault);
+        let original = fs::read(dir.vault()).unwrap();
+        for sql in [
+            "CREATE TEMP TABLE c AS SELECT * FROM items;
+             UPDATE items SET data = (SELECT data FROM c WHERE c.id <> items.id)",
+            "UPDATE items SET data = zeroblob(300) WHERE id = x'01010101010101010101010101010101'",
+        ] {
+            fs::write(dir.vault(), &original).unwrap();
+            tamper(&dir.vault(), sql);
+            let vault = Vault::open(&dir.vault(), PASSWORD).unwrap();
+            assert!(matches!(vault.items(), Err(Error::Crypto(crypto::Error::Unopened))));
+        }
+    }
+
+    #[test]
+    fn rejects_an_abusive_cost_in_the_file() {
+        let dir = TempDir::new();
+        Vault::create_with(&dir.vault(), PASSWORD, LIGHT).unwrap();
+        tamper(&dir.vault(), "UPDATE meta SET memory_kib = 4000000000");
+        assert!(matches!(
+            Vault::open(&dir.vault(), PASSWORD),
+            Err(Error::Crypto(crypto::Error::InvalidCost))
+        ));
+    }
+
+    #[test]
+    fn never_writes_over_a_file_changed_outside() {
+        let dir = TempDir::new();
+        let mut vault = Vault::create_with(&dir.vault(), PASSWORD, LIGHT).unwrap();
+        // Sync clients download next to the file and rename over it.
+        let download = dir.0.join("download");
+        fs::copy(dir.vault(), &download).unwrap();
+        fs::rename(&download, dir.vault()).unwrap();
+        let before = fs::read(dir.vault()).unwrap();
+        let save = [(new_id(), login("A", "one"))];
+        assert!(matches!(vault.apply(&save, &[]), Err(Error::ChangedOutside)));
+        assert!(fs::read(dir.vault()).unwrap() == before);
+
+        let mut first = Vault::open(&dir.vault(), PASSWORD).unwrap();
+        let mut second = Vault::open(&dir.vault(), PASSWORD).unwrap();
+        first.apply(&save, &[]).unwrap();
+        assert!(matches!(second.apply(&[], &[save[0].0]), Err(Error::ChangedOutside)));
+    }
+}

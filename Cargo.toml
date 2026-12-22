@@ -12,8 +12,11 @@ inspect = ["rune/tooling"]
 argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
 chacha20poly1305 = { version = "0.11.0", features = ["zeroize"] }
 getrandom = "0.4.4"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 unicode-normalization = "0.1.26"
-zeroize = "1.9.2"
+zeroize = { version = "1.9.2", features = ["serde"] }
 zxcvbn = "3.1.2"
 
 [dependencies.rune]
