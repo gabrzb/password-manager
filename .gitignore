@@ -10,3 +10,7 @@ plano*.md
 # Personal data: vaults and passwords exported from browsers
 *.lacre
 *.csv
+
+# pen.dev files carry an access token
+*.pen
+/password-manager-snapshot.zip
