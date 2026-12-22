@@ -1,5 +1,6 @@
 pub mod backup;
 mod partial;
+pub mod restore;
 pub mod retention;
 
 use std::fs::{self, OpenOptions};
