@@ -1,3 +1,8 @@
+pub mod backup;
+mod partial;
+pub mod restore;
+pub mod retention;
+
 use std::fs::{self, OpenOptions};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -11,7 +16,6 @@ use crate::core::model::{Id, Item};
 /// "Lacr" in ASCII.
 const APPLICATION_ID: i32 = 0x4C61_6372;
 const FORMAT: i32 = 1;
-const KEY_CONTEXT: &[u8] = b"lacre/1/key";
 
 #[derive(Debug)]
 pub enum Error {
@@ -22,6 +26,8 @@ pub enum Error {
     NotAVault,
     NewerFormat,
     ChangedOutside,
+    OtherVault,
+    BadCopy,
 }
 
 impl fmt::Display for Error {
@@ -34,6 +40,8 @@ impl fmt::Display for Error {
             Error::NotAVault => f.write_str("Este arquivo não é um cofre do Lacre"),
             Error::NewerFormat => f.write_str("Este cofre foi criado por uma versão mais nova do Lacre"),
             Error::ChangedOutside => f.write_str("O arquivo mudou fora do Lacre. Abra o cofre de novo"),
+            Error::OtherVault => f.write_str("Este backup é de outro cofre"),
+            Error::BadCopy => f.write_str("A cópia saiu diferente do cofre e foi descartada"),
         }
     }
 }
@@ -121,6 +129,7 @@ impl Vault {
         tx.execute_batch(
             "CREATE TABLE meta (
                  id INTEGER PRIMARY KEY CHECK (id = 1),
+                 vault_id BLOB NOT NULL,
                  salt BLOB NOT NULL,
                  memory_kib INTEGER NOT NULL,
                  passes INTEGER NOT NULL,
@@ -129,7 +138,7 @@ impl Vault {
              ) STRICT;
              CREATE TABLE items (id BLOB PRIMARY KEY, data BLOB NOT NULL) STRICT, WITHOUT ROWID;",
         )?;
-        store_key(&tx, &key, password, cost)?;
+        store_key(&tx, &crypto::random_bytes()?, &key, password, cost)?;
         tx.commit()?;
         Ok(Vault { connection, key, fingerprint: Fingerprint::of(path)?, path: path.into() })
     }
@@ -138,30 +147,13 @@ impl Vault {
         // Taken before reading, so a change during opening is caught by the first write.
         let fingerprint = Fingerprint::of(path)?;
         let connection = connect(path)?;
-        let application_id: i32 = connection.pragma_query_value(None, "application_id", |r| r.get(0))?;
-        if application_id != APPLICATION_ID {
-            return Err(Error::NotAVault);
-        }
-        let format: i32 = connection.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if format != FORMAT {
-            return Err(Error::NewerFormat);
-        }
-        let key = load_key(&connection, password)?;
+        let key = Meta::read(&connection)?.unlock(password)?;
         Ok(Vault { connection, key, path: path.into(), fingerprint })
     }
 
     /// Fails if any item was tampered with, rather than hiding it.
     pub fn items(&self) -> Result<Vec<(Id, Item)>, Error> {
-        let mut query = self.connection.prepare("SELECT id, data FROM items")?;
-        let mut rows = query.query([])?;
-        let mut items = Vec::new();
-        while let Some(row) = rows.next()? {
-            let id: Id = row.get(0)?;
-            let data: Vec<u8> = row.get(1)?;
-            let plain = crypto::decrypt(&self.key, &item_context(&id), &data)?;
-            items.push((id, Item::from_bytes(&plain).map_err(|_| crypto::Error::Unopened)?));
-        }
-        Ok(items)
+        read_items(&self.connection, &self.key)
     }
 
     /// Saves and deletes in a single transaction.
@@ -189,7 +181,8 @@ impl Vault {
         if !crypto::is_strong(new) {
             return Err(Error::WeakPassword);
         }
-        load_key(&self.connection, current)?;
+        let meta = Meta::read(&self.connection)?;
+        meta.unlock(current)?;
         let key = Key::random()?;
         let items = self.items()?;
         let tx = self.connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -198,7 +191,7 @@ impl Vault {
             let data = crypto::encrypt(&key, &item_context(id), &item.to_bytes())?;
             tx.execute("UPDATE items SET data = ?2 WHERE id = ?1", params![id, data])?;
         }
-        store_key(&tx, &key, new, cost)?;
+        store_key(&tx, &meta.vault_id, &key, new, cost)?;
         tx.commit()?;
         self.key = key;
         self.fingerprint = Fingerprint::of(&self.path)?;
@@ -218,25 +211,81 @@ fn connect(path: &Path) -> Result<Connection, Error> {
     Ok(connection)
 }
 
-fn store_key(tx: &Transaction, key: &Key, password: &str, cost: Cost) -> Result<(), Error> {
+fn connect_read_only(path: &Path) -> Result<Connection, Error> {
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let connection = Connection::open_with_flags(path, flags)?;
+    connection.execute_batch("PRAGMA trusted_schema = OFF;")?;
+    Ok(connection)
+}
+
+fn check_integrity(connection: &Connection) -> Result<(), Error> {
+    let result: String = connection.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+    if result == "ok" { Ok(()) } else { Err(Error::BadCopy) }
+}
+
+/// The unencrypted header. Two files with equal headers share the same data key.
+#[derive(PartialEq)]
+struct Meta {
+    vault_id: Id,
+    salt: [u8; SALT_LEN],
+    cost: Cost,
+    key: Vec<u8>,
+}
+
+impl Meta {
+    fn read(connection: &Connection) -> Result<Self, Error> {
+        let application_id: i32 = connection.pragma_query_value(None, "application_id", |r| r.get(0))?;
+        if application_id != APPLICATION_ID {
+            return Err(Error::NotAVault);
+        }
+        let format: i32 = connection.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if format != FORMAT {
+            return Err(Error::NewerFormat);
+        }
+        let sql = "SELECT vault_id, salt, memory_kib, passes, lanes, key FROM meta";
+        Ok(connection.query_row(sql, [], |r| {
+            Ok(Meta {
+                vault_id: r.get(0)?,
+                salt: r.get(1)?,
+                cost: Cost { memory_kib: r.get(2)?, passes: r.get(3)?, lanes: r.get(4)? },
+                key: r.get(5)?,
+            })
+        })?)
+    }
+
+    fn unlock(&self, password: &str) -> Result<Key, Error> {
+        let master = crypto::derive_key(password, &self.salt, self.cost)?;
+        Ok(Key::from_slice(&crypto::decrypt(&master, &key_context(&self.vault_id), &self.key)?)?)
+    }
+}
+
+fn store_key(tx: &Transaction, vault_id: &Id, key: &Key, password: &str, cost: Cost) -> Result<(), Error> {
     let salt: [u8; SALT_LEN] = crypto::random_bytes()?;
     let master = crypto::derive_key(password, &salt, cost)?;
-    let sealed = crypto::encrypt(&master, KEY_CONTEXT, key.as_bytes())?;
+    let sealed = crypto::encrypt(&master, &key_context(vault_id), key.as_bytes())?;
     tx.execute(
-        "INSERT OR REPLACE INTO meta (id, salt, memory_kib, passes, lanes, key) VALUES (1, ?1, ?2, ?3, ?4, ?5)",
-        params![salt, cost.memory_kib, cost.passes, cost.lanes, sealed],
+        "INSERT OR REPLACE INTO meta (id, vault_id, salt, memory_kib, passes, lanes, key)
+         VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6)",
+        params![vault_id, salt, cost.memory_kib, cost.passes, cost.lanes, sealed],
     )?;
     Ok(())
 }
 
-fn load_key(connection: &Connection, password: &str) -> Result<Key, Error> {
-    let (salt, cost, sealed): ([u8; SALT_LEN], Cost, Vec<u8>) =
-        connection.query_row("SELECT salt, memory_kib, passes, lanes, key FROM meta", [], |r| {
-            let cost = Cost { memory_kib: r.get(1)?, passes: r.get(2)?, lanes: r.get(3)? };
-            Ok((r.get(0)?, cost, r.get(4)?))
-        })?;
-    let master = crypto::derive_key(password, &salt, cost)?;
-    Ok(Key::from_slice(&crypto::decrypt(&master, KEY_CONTEXT, &sealed)?)?)
+fn read_items(connection: &Connection, key: &Key) -> Result<Vec<(Id, Item)>, Error> {
+    let mut query = connection.prepare("SELECT id, data FROM items")?;
+    let mut rows = query.query([])?;
+    let mut items = Vec::new();
+    while let Some(row) = rows.next()? {
+        let id: Id = row.get(0)?;
+        let data: Vec<u8> = row.get(1)?;
+        let plain = crypto::decrypt(key, &item_context(&id), &data)?;
+        items.push((id, Item::from_bytes(&plain).map_err(|_| crypto::Error::Unopened)?));
+    }
+    Ok(items)
+}
+
+fn key_context(vault_id: &Id) -> Vec<u8> {
+    [b"lacre/1/key/", &vault_id[..]].concat()
 }
 
 /// Binds data to its id, so swapping two rows is detected.
