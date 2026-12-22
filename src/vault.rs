@@ -179,6 +179,31 @@ impl Vault {
         self.fingerprint = Fingerprint::of(&self.path)?;
         Ok(())
     }
+
+    /// Also replaces the data key, so the old password plus an old copy cannot open the new file.
+    pub fn change_password(&mut self, current: &str, new: &str) -> Result<(), Error> {
+        self.change_password_with(current, new, Cost::DEFAULT)
+    }
+
+    fn change_password_with(&mut self, current: &str, new: &str, cost: Cost) -> Result<(), Error> {
+        if !crypto::is_strong(new) {
+            return Err(Error::WeakPassword);
+        }
+        load_key(&self.connection, current)?;
+        let key = Key::random()?;
+        let items = self.items()?;
+        let tx = self.connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        self.fingerprint.check(&self.path)?;
+        for (id, item) in &items {
+            let data = crypto::encrypt(&key, &item_context(id), &item.to_bytes())?;
+            tx.execute("UPDATE items SET data = ?2 WHERE id = ?1", params![id, data])?;
+        }
+        store_key(&tx, &key, new, cost)?;
+        tx.commit()?;
+        self.key = key;
+        self.fingerprint = Fingerprint::of(&self.path)?;
+        Ok(())
+    }
 }
 
 fn connect(path: &Path) -> Result<Connection, Error> {
@@ -396,5 +421,40 @@ mod tests {
         let mut second = Vault::open(&dir.vault(), PASSWORD).unwrap();
         first.apply(&save, &[]).unwrap();
         assert!(matches!(second.apply(&[], &[save[0].0]), Err(Error::ChangedOutside)));
+    }
+
+    #[test]
+    fn changing_the_password_keeps_items_and_replaces_the_key() {
+        let dir = TempDir::new();
+        let mut vault = Vault::create_with(&dir.vault(), PASSWORD, LIGHT).unwrap();
+        vault.apply(&[(new_id(), login("A", "one")), (new_id(), login("B", "two"))], &[]).unwrap();
+        let items = sorted(&vault);
+        let old_key = Key::from_slice(vault.key.as_bytes()).unwrap();
+
+        assert!(matches!(
+            vault.change_password_with("wrong", OTHER, LIGHT),
+            Err(Error::Crypto(crypto::Error::Unopened))
+        ));
+        assert!(matches!(vault.change_password_with(PASSWORD, "123456", LIGHT), Err(Error::WeakPassword)));
+        vault.change_password_with(PASSWORD, OTHER, LIGHT).unwrap();
+        assert!(sorted(&vault) == items);
+        vault.apply(&[], &[items[0].0]).unwrap();
+        drop(vault);
+
+        assert!(Vault::open(&dir.vault(), PASSWORD).is_err());
+        let mut vault = Vault::open(&dir.vault(), OTHER).unwrap();
+        assert!(sorted(&vault) == items[1..]);
+        vault.key = old_key;
+        assert!(vault.items().is_err());
+    }
+
+    #[test]
+    fn changing_the_password_respects_outside_changes() {
+        let dir = TempDir::new();
+        let mut first = Vault::create_with(&dir.vault(), PASSWORD, LIGHT).unwrap();
+        let mut second = Vault::open(&dir.vault(), PASSWORD).unwrap();
+        first.apply(&[(new_id(), login("A", "one"))], &[]).unwrap();
+        assert!(matches!(second.change_password_with(PASSWORD, OTHER, LIGHT), Err(Error::ChangedOutside)));
+        assert!(Vault::open(&dir.vault(), PASSWORD).is_ok());
     }
 }
