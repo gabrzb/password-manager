@@ -7,7 +7,7 @@ const BLOCK: usize = 256;
 
 pub type Id = [u8; 16];
 
-#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Kind {
     Password,
     Note,
@@ -35,6 +35,16 @@ pub enum Content {
     Password { username: String, site: String, password: Zeroizing<String>, notes: Zeroizing<String> },
     Note { text: Zeroizing<String> },
     Wifi { security: String, password: Zeroizing<String>, notes: Zeroizing<String> },
+}
+
+impl Content {
+    pub fn kind(&self) -> Kind {
+        match self {
+            Content::Password { .. } => Kind::Password,
+            Content::Note { .. } => Kind::Note,
+            Content::Wifi { .. } => Kind::Wifi,
+        }
+    }
 }
 
 struct Counter(usize);

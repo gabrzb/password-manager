@@ -110,7 +110,7 @@ impl Vault {
         Self::create_with(path, password, Cost::DEFAULT)
     }
 
-    fn create_with(path: &Path, password: &str, cost: Cost) -> Result<Self, Error> {
+    pub(crate) fn create_with(path: &Path, password: &str, cost: Cost) -> Result<Self, Error> {
         if !crypto::is_strong(password) {
             return Err(Error::WeakPassword);
         }
