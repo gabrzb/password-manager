@@ -1,1 +1,1 @@
-pub mod cripto;
+pub mod crypto;

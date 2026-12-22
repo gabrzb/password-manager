@@ -5,8 +5,8 @@ edition = "2024"
 publish = false
 
 [features]
-# Capturas e inspeção pela linha de comando. Nunca ligar na versão de uso: abre um socket de inspeção.
-inspecao = ["rune/tooling"]
+# Opens an inspection socket: never enable in release builds.
+inspect = ["rune/tooling"]
 
 [dependencies]
 argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
@@ -19,7 +19,7 @@ zxcvbn = "3.1.2"
 [dependencies.rune]
 git = "https://github.com/anomalyco/rune"
 rev = "080b6271e3f0d3e15b2d7c0a718265217a6a8084"
-# Sem os padrões do Rune: eles incluem inspetor, corretor ortográfico e mídia.
+# Rune defaults include the inspector, spellchecker and media.
 default-features = false
 features = [
     "accessibility",
@@ -42,7 +42,7 @@ features = [
 [lints.rust]
 unsafe_code = "forbid"
 
-# Sem otimização, o Argon2id leva vários segundos por teste.
+# Unoptimized Argon2id takes seconds per test.
 [profile.dev.package.argon2]
 opt-level = 3
 [profile.dev.package.blake2]

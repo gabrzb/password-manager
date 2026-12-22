@@ -1,0 +1,201 @@
+use std::fmt;
+
+use argon2::{Algorithm, Argon2, Block, Params, Version};
+use chacha20poly1305::aead::{Aead, Payload};
+use chacha20poly1305::{KeyInit, XChaCha20Poly1305, XNonce};
+use unicode_normalization::UnicodeNormalization;
+use zeroize::{Zeroize, Zeroizing};
+
+pub const SALT_LEN: usize = 16;
+const NONCE_LEN: usize = 24;
+
+#[derive(Debug, PartialEq)]
+pub enum Error {
+    /// Wrong password or tampered data: the AEAD cannot tell them apart.
+    Unopened,
+    InvalidCost,
+    OutOfMemory,
+    NoRandomness,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(match self {
+            Error::Unopened => "Senha incorreta ou dados alterados",
+            Error::InvalidCost => "O cofre pede uma proteção de senha fora dos limites aceitos",
+            Error::OutOfMemory => "Falta memória para abrir o cofre",
+            Error::NoRandomness => "O sistema não forneceu números aleatórios",
+        })
+    }
+}
+
+impl std::error::Error for Error {}
+
+pub struct Key(Zeroizing<[u8; 32]>);
+
+impl Key {
+    pub fn random() -> Result<Self, Error> {
+        let mut bytes = Zeroizing::new([0; 32]);
+        getrandom::fill(&mut *bytes).map_err(|_| Error::NoRandomness)?;
+        Ok(Key(bytes))
+    }
+
+    pub fn from_slice(bytes: &[u8]) -> Result<Self, Error> {
+        let mut key = Zeroizing::new([0; 32]);
+        if bytes.len() != key.len() {
+            return Err(Error::Unopened);
+        }
+        key.copy_from_slice(bytes);
+        Ok(Key(key))
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        &*self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cost {
+    pub memory_kib: u32,
+    pub passes: u32,
+    pub lanes: u32,
+}
+
+impl Cost {
+    pub const DEFAULT: Cost = Cost { memory_kib: 256 * 1024, passes: 3, lanes: 1 };
+
+    // The cost comes from the vault file, which may be hostile.
+    fn params(self) -> Result<Params, Error> {
+        let accepted = (19 * 1024..=1024 * 1024).contains(&self.memory_kib)
+            && (1..=16).contains(&self.passes)
+            && (1..=16).contains(&self.lanes);
+        if !accepted {
+            return Err(Error::InvalidCost);
+        }
+        Params::new(self.memory_kib, self.passes, self.lanes, Some(32)).map_err(|_| Error::InvalidCost)
+    }
+}
+
+pub fn random_bytes<const N: usize>() -> Result<[u8; N], Error> {
+    let mut bytes = [0; N];
+    getrandom::fill(&mut bytes).map_err(|_| Error::NoRandomness)?;
+    Ok(bytes)
+}
+
+/// Slow by design: call it off the UI thread.
+pub fn derive_key(password: &str, salt: &[u8; SALT_LEN], cost: Cost) -> Result<Key, Error> {
+    let params = cost.params()?;
+    // Keyboards may send "ã" as one or two code points; both must open the vault.
+    let mut normalized = Zeroizing::new(String::with_capacity(password.len() * 3));
+    normalized.extend(password.nfc());
+
+    let mut memory = Vec::new();
+    memory.try_reserve_exact(params.block_count()).map_err(|_| Error::OutOfMemory)?;
+    memory.resize(params.block_count(), Block::new());
+
+    let mut key = Zeroizing::new([0; 32]);
+    let result = Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+        .hash_password_into_with_memory(normalized.as_bytes(), salt, &mut *key, &mut memory);
+    memory.iter_mut().for_each(Zeroize::zeroize);
+    result.map_err(|_| Error::InvalidCost)?;
+    Ok(Key(key))
+}
+
+/// Returns nonce + ciphertext.
+pub fn encrypt(key: &Key, context: &[u8], plain: &[u8]) -> Result<Vec<u8>, Error> {
+    let nonce: [u8; NONCE_LEN] = random_bytes()?;
+    let sealed = cipher(key)
+        .encrypt(&XNonce::from(nonce), Payload { msg: plain, aad: context })
+        .map_err(|_| Error::OutOfMemory)?;
+    Ok([&nonce[..], &sealed].concat())
+}
+
+pub fn decrypt(key: &Key, context: &[u8], data: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
+    let (nonce, sealed) = data.split_first_chunk::<NONCE_LEN>().ok_or(Error::Unopened)?;
+    cipher(key)
+        .decrypt(&XNonce::from(*nonce), Payload { msg: sealed, aad: context })
+        .map(Zeroizing::new)
+        .map_err(|_| Error::Unopened)
+}
+
+fn cipher(key: &Key) -> XChaCha20Poly1305 {
+    XChaCha20Poly1305::new((&*key.0).into())
+}
+
+pub fn is_strong(password: &str) -> bool {
+    zxcvbn::zxcvbn(password, &[]).score() >= zxcvbn::Score::Three
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LIGHT: Cost = Cost { memory_kib: 19 * 1024, passes: 1, lanes: 1 };
+
+    #[test]
+    fn argon2id_matches_the_reference_implementation() {
+        // Vector from phc-winner-argon2.
+        let params = Params::new(65536, 2, 1, Some(32)).unwrap();
+        let mut out = [0; 32];
+        Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+            .hash_password_into(b"password", b"somesalt", &mut out)
+            .unwrap();
+        let hex: String = out.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(hex, "09316115d5cf24ed5a15a31a3ba326e5cf32edc24702987c02b6566f61913cf7");
+    }
+
+    #[test]
+    fn round_trips_with_a_fresh_nonce_each_time() {
+        let key = Key::random().unwrap();
+        let a = encrypt(&key, b"ctx", b"secret").unwrap();
+        let b = encrypt(&key, b"ctx", b"secret").unwrap();
+        assert_ne!(a, b);
+        assert_eq!(&**decrypt(&key, b"ctx", &a).unwrap(), b"secret");
+    }
+
+    #[test]
+    fn rejects_tampering_truncation_wrong_key_and_wrong_context() {
+        let key = Key::random().unwrap();
+        let good = encrypt(&key, b"ctx", b"secret").unwrap();
+        for i in 0..good.len() {
+            let mut bad = good.clone();
+            bad[i] ^= 1;
+            assert!(decrypt(&key, b"ctx", &bad).is_err(), "byte {i}");
+            assert!(decrypt(&key, b"ctx", &good[..i]).is_err(), "cut at {i}");
+        }
+        assert!(decrypt(&key, b"other", &good).is_err());
+        assert!(decrypt(&Key::random().unwrap(), b"ctx", &good).is_err());
+    }
+
+    #[test]
+    fn composed_and_decomposed_accents_derive_the_same_key() {
+        let salt = [7; SALT_LEN];
+        let composed = derive_key("cora\u{e7}\u{e3}o", &salt, LIGHT).unwrap();
+        let decomposed = derive_key("corac\u{327}a\u{303}o", &salt, LIGHT).unwrap();
+        assert!(composed.as_bytes() == decomposed.as_bytes());
+        assert!(composed.as_bytes() != derive_key("coracao", &salt, LIGHT).unwrap().as_bytes());
+        let other_salt = derive_key("cora\u{e7}\u{e3}o", &[8; SALT_LEN], LIGHT).unwrap();
+        assert!(composed.as_bytes() != other_salt.as_bytes());
+    }
+
+    #[test]
+    fn rejects_abusive_costs() {
+        for cost in [
+            Cost { memory_kib: u32::MAX, ..LIGHT },
+            Cost { memory_kib: 8, ..LIGHT },
+            Cost { passes: u32::MAX, ..LIGHT },
+            Cost { passes: 0, ..LIGHT },
+            Cost { lanes: 1000, ..LIGHT },
+        ] {
+            assert_eq!(derive_key("x", &[0; SALT_LEN], cost).err(), Some(Error::InvalidCost));
+        }
+    }
+
+    #[test]
+    fn grades_master_passwords() {
+        for weak in ["", "123456", "senha123", "password1"] {
+            assert!(!is_strong(weak), "{weak}");
+        }
+        assert!(is_strong("tamanduá-lilás-gosta-de-pão"));
+    }
+}
