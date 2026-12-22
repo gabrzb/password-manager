@@ -8,6 +8,14 @@ publish = false
 # Capturas e inspeção pela linha de comando. Nunca ligar na versão de uso: abre um socket de inspeção.
 inspecao = ["rune/tooling"]
 
+[dependencies]
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+chacha20poly1305 = { version = "0.11.0", features = ["zeroize"] }
+getrandom = "0.4.4"
+unicode-normalization = "0.1.26"
+zeroize = "1.9.2"
+zxcvbn = "3.1.2"
+
 [dependencies.rune]
 git = "https://github.com/anomalyco/rune"
 rev = "080b6271e3f0d3e15b2d7c0a718265217a6a8084"
@@ -33,3 +41,9 @@ features = [
 
 [lints.rust]
 unsafe_code = "forbid"
+
+# Sem otimização, o Argon2id leva vários segundos por teste.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
