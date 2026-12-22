@@ -1,0 +1,12 @@
+/target
+
+# Planos nunca são versionados
+/docs/plans/
+/docs/superpowers/
+/plans/
+PLAN*.md
+plano*.md
+
+# Dados pessoais: cofres e senhas exportadas de navegadores
+*.lacre
+*.csv
