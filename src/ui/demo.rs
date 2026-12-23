@@ -10,7 +10,7 @@ use crate::core::model::{Content, Entry, Id, Item, Kind};
 use crate::core::testing::{LIGHT, PASSWORD, TempDir};
 use crate::core::vault::Vault;
 
-const OPTIONS: Options = Options { length: 18, lower: true, upper: true, digits: true, symbols: true };
+const OPTIONS: Options = Options { length: 18, lower: true, upper: true, digits: true, symbols: true, by_words: false, words: 6 };
 
 fn id(n: u8) -> Id {
     [n; 16]
@@ -136,6 +136,17 @@ pub static SCENES: &[(&str, fn(&mut State))] = &[
         open(s, Page::Kind(Kind::Password));
         s.session.as_mut().unwrap().selected = Some([id(1), id(5)].into());
         s.ask(super::dialog::Dialog::MoveTo(Kind::Password));
+    }),
+    ("words", |s| {
+        open(s, Page::Generator);
+        s.session.as_mut().unwrap().options.by_words = true;
+        s.generate();
+    }),
+    ("manywords", |s| {
+        open(s, Page::Generator);
+        let options = &mut s.session.as_mut().unwrap().options;
+        (options.by_words, options.words) = (true, 9);
+        s.generate();
     }),
     ("longkey", |s| {
         open(s, Page::Generator);

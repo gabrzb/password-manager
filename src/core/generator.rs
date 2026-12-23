@@ -4,6 +4,12 @@ use super::crypto;
 
 pub const MIN_LENGTH: usize = 8;
 pub const MAX_LENGTH: usize = 64;
+pub const MIN_WORDS: usize = 4;
+pub const MAX_WORDS: usize = 9;
+
+/// 2048 Portuguese words without accents (BIP 39), so each one is worth 11 bits.
+const WORDS: &str = include_str!("../../assets/words/pt.txt");
+const WORD_BITS: usize = 11;
 
 const LOWER: &[u8] = b"abcdefghijklmnopqrstuvwxyz";
 const UPPER: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -17,6 +23,9 @@ pub struct Options {
     pub upper: bool,
     pub digits: bool,
     pub symbols: bool,
+    /// Words joined by hyphens instead of characters.
+    pub by_words: bool,
+    pub words: usize,
 }
 
 impl Options {
@@ -34,16 +43,35 @@ impl Options {
 
     /// Entropy in bits, slightly overstated because every chosen set must appear.
     pub fn bits(&self) -> u32 {
+        if self.by_words {
+            return (self.words() * WORD_BITS) as u32;
+        }
         let size: usize = self.sets().iter().map(|set| set.len()).sum();
         (self.length() as f64 * (size as f64).log2()) as u32
+    }
+
+    /// One step longer or shorter, in words or characters.
+    pub fn step(&mut self, by: i32) {
+        let (size, least, most) = match self.by_words {
+            true => (&mut self.words, MIN_WORDS, MAX_WORDS),
+            false => (&mut self.length, MIN_LENGTH, MAX_LENGTH),
+        };
+        *size = size.saturating_add_signed(by as isize).clamp(least, most);
     }
 
     fn length(&self) -> usize {
         self.length.clamp(MIN_LENGTH, MAX_LENGTH)
     }
+
+    fn words(&self) -> usize {
+        self.words.clamp(MIN_WORDS, MAX_WORDS)
+    }
 }
 
 pub fn generate(options: &Options) -> Result<Zeroizing<String>, crypto::Error> {
+    if options.by_words {
+        return phrase(options.words());
+    }
     let sets = options.sets();
     let alphabet: Vec<u8> = sets.concat();
     // Bytes past the last full multiple would favour the first characters.
@@ -65,12 +93,27 @@ pub fn generate(options: &Options) -> Result<Zeroizing<String>, crypto::Error> {
     }
 }
 
+fn phrase(count: usize) -> Result<Zeroizing<String>, crypto::Error> {
+    const LONGEST: usize = 8;
+    let words: Vec<&str> = WORDS.lines().collect();
+    let bytes = Zeroizing::new(crypto::random_bytes::<{ MAX_WORDS * 2 }>()?);
+    let mut phrase = Zeroizing::new(String::with_capacity(count * (LONGEST + 1)));
+    for pair in bytes.chunks_exact(2).take(count) {
+        if !phrase.is_empty() {
+            phrase.push('-');
+        }
+        // The list length is a power of two, so the remainder favours no word.
+        phrase.push_str(words[usize::from(u16::from_le_bytes([pair[0], pair[1]])) % words.len()]);
+    }
+    Ok(phrase)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::HashMap;
 
-    const ALL: Options = Options { length: 18, lower: true, upper: true, digits: true, symbols: true };
+    const ALL: Options = Options { length: 18, lower: true, upper: true, digits: true, symbols: true, by_words: false, words: 0 };
 
     #[test]
     fn uses_every_chosen_set_and_only_those() {
@@ -86,14 +129,33 @@ mod tests {
     }
 
     #[test]
+    fn phrases_use_distinct_plain_words_from_the_whole_list() {
+        let words: Vec<&str> = WORDS.lines().collect();
+        assert_eq!(words.len(), 1 << WORD_BITS);
+        assert_eq!(words.iter().collect::<std::collections::HashSet<_>>().len(), words.len());
+        assert!(words.iter().all(|word| word.len() <= 8 && word.bytes().all(|byte| byte.is_ascii_lowercase())));
+
+        let options = Options { by_words: true, words: 6, ..ALL };
+        assert_eq!(options.bits(), 66);
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..8000 {
+            let phrase = generate(&options).unwrap();
+            assert_eq!(phrase.split('-').count(), 6);
+            seen.extend(phrase.split('-').map(str::to_string));
+        }
+        assert_eq!(seen.len(), words.len());
+        assert_eq!(generate(&Options { words: 99, ..options }).unwrap().split('-').count(), MAX_WORDS);
+    }
+
+    #[test]
     fn no_set_and_absurd_lengths_still_give_a_password() {
-        let none = Options { length: 0, lower: false, upper: false, digits: false, symbols: false };
+        let none = Options { length: 0, lower: false, upper: false, digits: false, symbols: false, ..ALL };
         assert_eq!(generate(&none).unwrap().len(), MIN_LENGTH);
     }
 
     #[test]
     fn characters_are_evenly_spread() {
-        let options = Options { length: 64, lower: true, upper: false, digits: false, symbols: false };
+        let options = Options { length: 64, lower: true, upper: false, digits: false, symbols: false, ..ALL };
         let mut counts = HashMap::new();
         for _ in 0..1000 {
             for byte in generate(&options).unwrap().bytes() {

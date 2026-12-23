@@ -6,6 +6,7 @@ use jiff::tz::TimeZone;
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
+use crate::core::generator::Options;
 use crate::core::health::Problem;
 use crate::core::model::{Content, Entry, Id, Kind};
 
@@ -29,6 +30,14 @@ pub fn count(n: usize, one: &str, many: &str) -> String {
         grouped.push(digit);
     }
     format!("{grouped} {}", if n == 1 { one } else { many })
+}
+
+pub fn size(options: &Options) -> String {
+    if options.by_words {
+        count(options.words, "palavra", "palavras")
+    } else {
+        count(options.length, "caractere", "caracteres")
+    }
 }
 
 pub fn hex(id: &Id) -> String {
