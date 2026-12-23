@@ -1,0 +1,82 @@
+use rune::{El, ScrollSpec, Tx, col, el, row, text};
+
+use crate::ui::components::{Tone, button, lock_face, logo};
+use crate::ui::format;
+use crate::ui::state::{Screen, State};
+use crate::ui::theme::{self, BODY, DISPLAY, TITLE};
+
+pub fn view(state: &State) -> El {
+    let title = if state.settings.vaults.is_empty() { "Crie seu cofre" } else { "Escolha um cofre" };
+    let mut list = col().key("vaults").gap(8.0);
+    for (index, vault) in state.settings.vaults.iter().enumerate() {
+        let path = vault.path.clone();
+        let name = format::vault_name(&path);
+        let place = if path.exists() { format::short_path(&path) } else { "Arquivo não encontrado".into() };
+        let (fill, ink, muted) = if index == 0 {
+            (theme::action_on_identity(), theme::text_on_secret(), theme::text_on_secret_muted())
+        } else {
+            (theme::surface_raised_identity(), theme::text_on_identity(), theme::text_on_identity_muted())
+        };
+        list = list.child(
+            col()
+                .key(format!("vault-{index}"))
+                .role("button")
+                .label(format!("Abrir {name}, {place}"))
+                .focusable(true)
+                .mr(if index == 0 { 0.0 } else { 48.0 })
+                .h(72.0)
+                .px(28.0)
+                .gap(2.0)
+                .justify_center()
+                .corners([36.0, 0.0, 0.0, 36.0])
+                .fill(fill)
+                .hover(theme::focus().alpha(0.15))
+                .focus_ring(3.0, 1.0, theme::focus())
+                .on_press(move |s: &mut State, tx: &mut Tx| s.choose_vault(&path, tx))
+                .child(text(name).font(TITLE).color(ink).truncate())
+                .child(text(place).font(BODY).color(muted).truncate_head()),
+        );
+    }
+    let create = |tone| {
+        button(tone, "create", None, "Criar cofre").on_press(|s: &mut State, tx: &mut Tx| {
+            s.show(Screen::Create);
+            tx.focus_when_shown("name", false);
+        })
+    };
+    let first = state.settings.vaults.is_empty();
+    let left = col()
+        .key("vault-side")
+        .w(540.0)
+        .h_full()
+        .pt(40.0)
+        .pb(40.0)
+        .pl(48.0)
+        .fill(theme::surface_identity())
+        .child(
+            row()
+                .gap(12.0)
+                .center_y()
+                .child(logo())
+                .child(text("Lacre").font(TITLE).color(theme::text_on_identity())),
+        )
+        .child(el().grow(1.0))
+        .child(text(title).font(DISPLAY).color(theme::text_on_identity()).mb(32.0))
+        .child(list.max_h(400.0).scroll(ScrollSpec::default()))
+        .child(
+            row()
+                .gap(12.0)
+                .pt(24.0)
+                .child(create(if first { Tone::PrimaryOnIdentity } else { Tone::QuietOnIdentity }))
+                .child(
+                    button(Tone::QuietOnIdentity, "find", None, "Buscar arquivo")
+                        .on_press(|s: &mut State, tx: &mut Tx| s.find_vault(tx)),
+                ),
+        )
+        .child(el().grow(1.0));
+    el().w_full()
+        .h_full()
+        .clip_soft(0.0)
+        .fill(theme::surface_secret())
+        .child(lock_face(900.0).absolute(520.0, -70.0))
+        .child(left)
+}

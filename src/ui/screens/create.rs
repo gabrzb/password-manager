@@ -1,0 +1,84 @@
+use rune::{El, Tx, col, el, row, text};
+
+use crate::core::crypto;
+use crate::ui::components::{Side, Tone, button, disabled, field, labeled, lock_face, switch};
+use crate::ui::state::{Screen, State};
+use crate::ui::theme::{self, BODY, DISPLAY};
+
+pub fn view(state: &State) -> El {
+    let form = &state.form;
+    let strength = if form.new.text.is_empty() {
+        "Quatro ou mais palavras que não combinam entre si são fáceis de lembrar e difíceis de adivinhar."
+    } else if !crypto::is_strong(&form.new.text) {
+        "Fraca. Continue digitando."
+    } else {
+        "Forte."
+    };
+    let side = Side::Identity;
+    let create = button(Tone::PrimaryOnIdentity, "save", None, if state.busy { "Criando" } else { "Criar cofre" });
+    let create = if state.busy {
+        disabled(create)
+    } else {
+        create.on_press(|s: &mut State, tx: &mut Tx| s.create(tx))
+    };
+    let left = col()
+        .key("create-side")
+        .w(540.0)
+        .h_full()
+        .px(48.0)
+        .gap(16.0)
+        .justify_center()
+        .fill(theme::surface_identity())
+        .child(text("Criar cofre").font(DISPLAY).color(theme::text_on_identity()))
+        .child(
+            col()
+                .key("warning")
+                .padding(16.0)
+                .radius(theme::RADIUS_SURFACE)
+                .fill(theme::pin_misaligned())
+                .child(
+                    text("Não existe recuperação de senha. Quem esquecer a senha do cofre perde tudo o que está nele, inclusive nos backups.")
+                        .font(BODY)
+                        .color(theme::text_on_secret())
+                        .wrap(),
+                ),
+        )
+        .child(labeled(
+            side,
+            "Nome do cofre",
+            field(side, "name", None, "Nome do cofre", "Casa", &form.name, |s| &mut s.form.name),
+        ))
+        .child(labeled(
+            side,
+            "Senha do cofre",
+            field(side, "new", None, "Senha do cofre", "", &form.new, |s| &mut s.form.new),
+        ))
+        .child(text(strength).key("strength").font(BODY).color(theme::text_on_identity_muted()).wrap())
+        .child(labeled(
+            side,
+            "Digite a senha de novo",
+            field(side, "repeat", None, "Digite a senha de novo", "", &form.repeat, |s| &mut s.form.repeat),
+        ))
+        .child(
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(switch(side, "reveal", "Mostrar senha", form.new.is_revealed(), |s, _| {
+                    let on = !s.form.new.is_revealed();
+                    s.form.reveal(on);
+                }))
+                .child(text("Mostrar senha").font(BODY).color(theme::text_on_identity()).a11y_hidden()),
+        )
+        .child(
+            row().gap(12.0).pt(8.0).child(create).child(
+                button(Tone::QuietOnIdentity, "back", None, "Voltar")
+                    .on_press(|s: &mut State| s.show(Screen::Vaults)),
+            ),
+        );
+    el().w_full()
+        .h_full()
+        .clip_soft(0.0)
+        .fill(theme::surface_secret())
+        .child(lock_face(900.0).absolute(520.0, -70.0))
+        .child(left)
+}
