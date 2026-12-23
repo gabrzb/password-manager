@@ -81,7 +81,9 @@ pub struct Session {
     pub vault: Arc<Mutex<Vault>>,
     pub items: Vec<(Id, Item)>,
     strength: Strength,
+    /// Filled by `rate`.
     pub problems: HashMap<Id, Problem>,
+    warn_old: bool,
     pub open: Option<Id>,
     pub shown: bool,
     pub shown_at: Timestamp,
@@ -203,7 +205,8 @@ impl State {
         tx.focus("password", false);
     }
 
-    pub fn enter(&mut self, session: Session) {
+    pub fn enter(&mut self, mut session: Session) {
+        session.rate(self.settings.warn_old_passwords);
         self.settings.remember(&self.path);
         self.save_settings();
         self.session = Some(session);
@@ -309,7 +312,8 @@ impl Session {
         let items = vault.items()?;
         let strength = health::strength(&items);
         Ok(Session {
-            problems: health::problems(&items, &strength),
+            problems: HashMap::new(),
+            warn_old: false,
             strength,
             items,
             vault: Arc::new(Mutex::new(vault)),
@@ -359,8 +363,14 @@ impl Session {
         if self.open.is_some_and(|id| !live.contains(&id)) {
             self.close_entry();
         }
-        self.problems = health::problems(&self.items, &self.strength);
+        self.rate(self.warn_old);
         Ok(())
+    }
+
+    pub fn rate(&mut self, warn_old: bool) {
+        self.warn_old = warn_old;
+        let now = warn_old.then(|| Timestamp::now().as_second());
+        self.problems = health::problems(&self.items, &self.strength, now);
     }
 
     /// The generated password being replaced joins the previous ones.

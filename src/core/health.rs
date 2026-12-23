@@ -4,12 +4,14 @@ use super::crypto;
 use super::model::{Content, Entry, Id, Item};
 
 const SHORT: usize = 8;
+const OLD: i64 = 365 * 24 * 60 * 60;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Problem {
     Short(usize),
     Repeated,
     Weak,
+    Old,
 }
 
 /// Slow part of the check, cached per entry: strength does not depend on the other entries.
@@ -19,7 +21,8 @@ pub fn strength(items: &[(Id, Item)]) -> Strength {
     items.iter().filter_map(|(id, item)| Some((*id, crypto::is_strong(password(item)?.1)))).collect()
 }
 
-pub fn problems(items: &[(Id, Item)], strength: &Strength) -> HashMap<Id, Problem> {
+/// `now` in Unix seconds dates the passwords; without it their age is ignored.
+pub fn problems(items: &[(Id, Item)], strength: &Strength, now: Option<i64>) -> HashMap<Id, Problem> {
     let mut uses: HashMap<&str, usize> = HashMap::new();
     for (_, item) in items {
         if let Some((_, password)) = password(item) {
@@ -37,6 +40,8 @@ pub fn problems(items: &[(Id, Item)], strength: &Strength) -> HashMap<Id, Proble
                 Problem::Repeated
             } else if strength.get(id) == Some(&false) {
                 Problem::Weak
+            } else if now.is_some_and(|now| now - entry.password_since() > OLD) {
+                Problem::Old
             } else {
                 return None;
             };
@@ -65,7 +70,7 @@ mod tests {
         let passwords = ["abc123", "tR7#mQ2v-Lx9dK4p", "tR7#mQ2v-Lx9dK4p", "password123", "fJ4+tiE9r-Lz7hKs", ""];
         let mut items: Vec<_> =
             passwords.iter().zip(0..).map(|(password, i)| ([i; 16], login("x", password))).collect();
-        let found = problems(&items, &strength(&items));
+        let found = problems(&items, &strength(&items), None);
         assert_eq!(found.get(&[0; 16]), Some(&Problem::Short(6)));
         assert_eq!(found.get(&[1; 16]), Some(&Problem::Repeated));
         assert_eq!(found.get(&[2; 16]), Some(&Problem::Repeated));
@@ -74,6 +79,20 @@ mod tests {
 
         let Item::Entry(entry) = &mut items[0].1 else { unreachable!() };
         entry.ignored = true;
-        assert!(!problems(&items, &strength(&items)).contains_key(&[0; 16]));
+        assert!(!problems(&items, &strength(&items), None).contains_key(&[0; 16]));
+    }
+
+    #[test]
+    fn a_password_is_old_after_a_year_whatever_else_was_edited() {
+        let found = |updated, password_set, now| {
+            let Item::Entry(entry) = login("x", "fJ4+tiE9r-Lz7hKs") else { unreachable!() };
+            let items = [([1; 16], Item::Entry(Entry { updated, password_set, ..entry }))];
+            problems(&items, &strength(&items), now).get(&[1; 16]).copied()
+        };
+        assert_eq!(found(0, None, Some(OLD)), None);
+        assert_eq!(found(0, None, Some(OLD + 1)), Some(Problem::Old));
+        assert_eq!(found(OLD, Some(0), Some(OLD + 1)), Some(Problem::Old));
+        assert_eq!(found(0, Some(OLD), Some(OLD + 1)), None);
+        assert_eq!(found(0, None, None), None);
     }
 }
