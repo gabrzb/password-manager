@@ -9,7 +9,7 @@ use rune::{FileDialogOptions, Tx};
 use super::state::{BACKUP_CELLS, Session, State};
 use crate::core::settings::KnownVault;
 use crate::core::vault::backup::Backup;
-use crate::core::vault::retention::is_due;
+use crate::core::vault::retention::{Keep, is_due};
 use crate::core::vault::{Error, Vault};
 
 const CHECK_EVERY: SignedDuration = SignedDuration::from_mins(1);
@@ -18,15 +18,15 @@ const RETRY_AFTER: SignedDuration = SignedDuration::from_hours(1);
 fn write(
     vault: &Mutex<Vault>,
     folder: &PathBuf,
-    prune: bool,
+    prune: Option<Keep>,
     progress: impl Fn(usize, usize),
 ) -> Result<Vec<Backup>, Error> {
     let vault = vault.lock().unwrap_or_else(PoisonError::into_inner);
     let now = Timestamp::now();
     vault.back_up_with(folder, now, progress)?;
     // Only the automatic routine deletes old copies; a manual backup never removes files.
-    if prune {
-        vault.prune_backups(folder, now, &TimeZone::system())?;
+    if let Some(keep) = prune {
+        vault.prune_backups(folder, now, &TimeZone::system(), keep)?;
     }
     vault.backups(folder)
 }
@@ -111,6 +111,7 @@ impl State {
 
     pub fn back_up(&mut self, automatic: bool) {
         let Some(folder) = self.backup_folder() else { return };
+        let prune = automatic.then_some(self.known().backup_keep);
         let Some(session) = &mut self.session else { return };
         if session.backing_up {
             return;
@@ -132,7 +133,7 @@ impl State {
         let vault = session.vault.clone();
         let owner = vault.clone();
         self.run(
-            move || write(&vault, &folder, automatic, progress),
+            move || write(&vault, &folder, prune, progress),
             move |state, result, tx| {
                 if let Some(session) = state.same_session(&owner) {
                     session.backing_up = false;
@@ -206,8 +207,9 @@ impl State {
             return session.backing_up;
         }
         let vault = session.vault.clone();
+        let prune = Some(self.known().backup_keep);
         self.run(
-            move || write(&vault, &folder, true, |_, _| {}).map(drop),
+            move || write(&vault, &folder, prune, |_, _| {}).map(drop),
             |state, result, tx| match result {
                 Ok(()) if state.quitting => tx.quit(),
                 Ok(()) => state.tell("Backup gravado ao fechar o cofre"),
