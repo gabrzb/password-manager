@@ -10,9 +10,9 @@ mod toggles;
 
 pub use button::{Tone, button, disabled, icon_button};
 pub use field::{field, labeled, search_field};
-pub use lock::{Pin, PinState, cut_key, lock_face, lock_row, typing_pins};
+pub use lock::{Pin, PinState, TYPED, cut_key, key_cell, key_tip, lock_face, lock_row, typing_pins};
 pub use logo::logo;
-pub use secret::{closed_secret, open_secret};
+pub use secret::{closed_secret, filling_secret, open_secret};
 pub use sidebar::sidebar;
 pub use split::{name_side, split};
 pub use spring::coil;
