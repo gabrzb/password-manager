@@ -37,6 +37,11 @@ pub fn run() {
             state.touch();
             false
         })
+        .on_visibility(|state, visible, tx| {
+            if !visible {
+                state.minimized(tx);
+            }
+        })
         .on_power(|state, event, tx| {
             if matches!(event, PowerEvent::WillSleep | PowerEvent::ScreenLocked) {
                 if state.session.is_some() {
