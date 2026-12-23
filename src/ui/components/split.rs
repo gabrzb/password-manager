@@ -1,12 +1,14 @@
-use rune::{El, el, row};
+use rune::{El, col, row};
 
 use crate::ui::theme;
 
-/// The dark identity side and the light secret side shared by every screen.
+/// The dark identity side and the light secret side of one row.
 pub fn split(identity: El, secret: El) -> El {
-    let identity = el().key("identity").grow(1.0).h_full().center().fill(theme::surface_identity()).child(identity);
-    let secret = el().key("secret").grow(1.0).h_full().center().fill(theme::surface_secret()).child(secret);
-    row().w_full().h_full().child(identity).child(secret)
+    row().w_full().child(identity).child(secret.grow(1.0).min_w(0.0))
+}
+
+pub fn name_side() -> El {
+    col().key("name-side").w(theme::NAME_WIDTH).fill(theme::surface_identity())
 }
 
 #[cfg(test)]
@@ -15,11 +17,11 @@ mod tests {
     use rune::{Env, Runtime};
 
     #[test]
-    fn both_sides_share_the_window() {
-        let env = Env { system_dark: true, scale: 1.0 };
-        let mut rt = Runtime::new((), |_, _| split(el(), el()), (1280.0, 800.0), env);
+    fn the_cut_line_stays_put_while_the_secret_side_takes_the_rest() {
+        let view = |_: &(), _: &mut rune::Cx<()>| split(name_side().h(48.0), col().key("secret"));
+        let mut rt = Runtime::new((), view, (1040.0, 48.0), Env::new(true, 1.0));
         rt.frame(0.0);
-        assert_eq!(rt.presented("identity").unwrap().0, [0.0, 0.0, 640.0, 800.0]);
-        assert_eq!(rt.presented("secret").unwrap().0, [640.0, 0.0, 640.0, 800.0]);
+        assert_eq!(rt.presented("name-side").unwrap().0, [0.0, 0.0, 380.0, 48.0]);
+        assert_eq!(rt.presented("secret").unwrap().0, [380.0, 0.0, 660.0, 48.0]);
     }
 }
