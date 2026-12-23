@@ -70,12 +70,20 @@ pub fn view(state: &State) -> El {
             }),
         ));
     if !options.by_words {
-        list = list.child(setting(
-            "Incluir símbolos",
-            switch(side, "new-symbols", "Incluir símbolos", options.symbols, |s, _| {
-                s.set_defaults(|options| options.symbols ^= true);
-            }),
-        ));
+        let lookalikes = "Evitar parecidos (l, 1, I, O, 0)";
+        list = list
+            .child(setting(
+                "Incluir símbolos",
+                switch(side, "new-symbols", "Incluir símbolos", options.symbols, |s, _| {
+                    s.set_defaults(|options| options.symbols ^= true);
+                }),
+            ))
+            .child(setting(
+                lookalikes,
+                switch(side, "new-lookalikes", lookalikes, options.skip_lookalikes, |s, _| {
+                    s.set_defaults(|options| options.skip_lookalikes ^= true);
+                }),
+            ));
     }
     list = list
         .child(toggle("real-length", "Mostrar o tamanho real das senhas", settings.show_real_length, |s| {

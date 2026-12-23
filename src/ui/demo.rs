@@ -10,7 +10,7 @@ use crate::core::model::{Content, Entry, Id, Item, Kind};
 use crate::core::testing::{LIGHT, PASSWORD, TempDir};
 use crate::core::vault::Vault;
 
-const OPTIONS: Options = Options { length: 18, lower: true, upper: true, digits: true, symbols: true, by_words: false, words: 6 };
+const OPTIONS: Options = Options { length: 18, lower: true, upper: true, digits: true, symbols: true, skip_lookalikes: false, by_words: false, words: 6 };
 
 fn id(n: u8) -> Id {
     [n; 16]
