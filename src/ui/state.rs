@@ -258,6 +258,13 @@ impl State {
         self.copy_secret(secret, name, tx);
     }
 
+    pub fn copy_code(&mut self, id: Id, tx: &mut Tx) {
+        let Some(session) = &mut self.session else { return };
+        let Some(totp) = session.entry(&id).and_then(|entry| entry.content.totp()) else { return };
+        session.mark_used(id);
+        self.copy_secret(totp.code(Timestamp::now().as_second()).to_string(), "Código copiado", tx);
+    }
+
     pub fn copy_secret(&mut self, secret: String, name: &str, tx: &mut Tx) {
         let after = self.settings.clear_copy_after_seconds;
         tx.copy_secret(secret, after.map_or(NEVER, Duration::from_secs));

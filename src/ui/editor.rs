@@ -5,6 +5,7 @@ use zeroize::Zeroizing;
 use super::state::{State, fresh_id, line};
 use crate::core::generator;
 use crate::core::model::{Content, Entry, Id, Item, Kind};
+use crate::core::totp::Totp;
 
 pub struct Editor {
     pub active: bool,
@@ -16,6 +17,7 @@ pub struct Editor {
     pub detail: TextEdit,
     pub site: TextEdit,
     pub secret: TextEdit,
+    pub totp: TextEdit,
     /// Notes of a password or network, or the text of a note.
     pub notes: TextEdit,
     original: Option<Entry>,
@@ -32,6 +34,7 @@ impl Default for Editor {
             detail: line(),
             site: line(),
             secret: TextEdit::new("").secure(),
+            totp: TextEdit::new("").secure(),
             notes: TextEdit::new(""),
             original: None,
         }
@@ -57,7 +60,8 @@ impl Editor {
     pub fn of(id: Id, entry: &Entry) -> Self {
         let mut editor = Editor::blank(entry.content.kind(), entry.folder);
         let (detail, site, secret, notes) = match &entry.content {
-            Content::Password { username, site, password, notes } => {
+            Content::Password { username, site, password, notes, totp } => {
+                editor.totp = TextEdit::new(totp.as_str()).secure();
                 (username.as_str(), site.as_str(), password.as_str(), notes.as_str())
             }
             Content::Wifi { security, password, notes } => {
@@ -84,6 +88,7 @@ impl Editor {
                 site: self.site.text.trim().into(),
                 password: secret(&self.secret),
                 notes: secret(&self.notes),
+                totp: Zeroizing::new(self.totp.text.trim().into()),
             },
             Kind::Wifi => Content::Wifi {
                 security: self.detail.text.trim().into(),
@@ -104,7 +109,7 @@ impl Editor {
                     || entry.folder != self.folder
                     || entry.content != self.content()
             }
-            None => [&self.name, &self.site, &self.secret, &self.notes].iter().any(|edit| !edit.text.is_empty()),
+            None => [&self.name, &self.site, &self.secret, &self.totp, &self.notes].iter().any(|edit| !edit.text.is_empty()),
         }
     }
 
@@ -163,6 +168,12 @@ impl State {
         if self.editor.name.text.trim().is_empty() {
             self.fail("Dê um nome ao registro");
             tx.focus("name", true);
+            return;
+        }
+        let totp = self.editor.totp.text.trim();
+        if self.editor.kind == Kind::Password && !totp.is_empty() && Totp::parse(totp).is_none() {
+            self.fail("Chave 2FA inválida. Copie do site a chave em texto ou o link que começa com otpauth://");
+            tx.focus("totp", true);
             return;
         }
         let id = match self.editor.id.map_or_else(fresh_id, Ok) {

@@ -44,7 +44,7 @@ pub struct Plan {
     pub new: usize,
     pub repeated: usize,
     pub invalid: usize,
-    /// Entries whose one-time codes or custom fields went into the notes.
+    /// Entries whose custom fields or unreadable one-time codes went into the notes.
     pub extras: usize,
 }
 
@@ -102,9 +102,9 @@ fn identity(entry: &Entry) -> String {
 fn repeats(new: &Entry, old: &Entry) -> bool {
     match (&new.content, &old.content) {
         (
-            Content::Password { password: a, notes, .. },
-            Content::Password { password: b, notes: old_notes, .. },
-        ) => a == b && (notes.is_empty() || notes == old_notes),
+            Content::Password { password: a, notes, totp, .. },
+            Content::Password { password: b, notes: old_notes, totp: old_totp, .. },
+        ) => a == b && (notes.is_empty() || notes == old_notes) && (totp.is_empty() || totp == old_totp),
         (Content::Note { text: a }, Content::Note { text: b }) => a == b,
         _ => false,
     }
@@ -133,7 +133,7 @@ mod tests {
 
     fn login(entry: &Entry) -> (&str, &str, &str, &str) {
         match &entry.content {
-            Content::Password { username, site, password, notes } => (username, site, password, notes),
+            Content::Password { username, site, password, notes, .. } => (username, site, password, notes),
             _ => panic!("not a password"),
         }
     }
@@ -156,7 +156,19 @@ mod tests {
     }
 
     #[test]
-    fn safari_keeps_the_one_time_code_in_the_notes() {
+    fn one_time_codes_get_their_own_place_and_are_not_repeats() {
+        let csv = |totp: &str| format!("Title,URL,Username,Password,Notes,OTPAuth\nA,https://a.example,u,p,,{totp}\n");
+        let first = run(&csv(""));
+        let coded = csv("otpauth://totp/x?secret=GEZDGNBV");
+        let second = plan(parse(coded.as_bytes(), 9).unwrap(), &first.save).unwrap();
+        assert_eq!((second.new, second.repeated, second.extras), (1, 0, 0));
+        assert!(entries(&second)[0].content.totp().is_some());
+        assert_eq!(login(entries(&second)[0]).3, "");
+        assert_eq!(plan(parse(coded.as_bytes(), 9).unwrap(), &second.save).unwrap().repeated, 1);
+    }
+
+    #[test]
+    fn safari_keeps_an_unreadable_code_in_the_notes() {
         let plan = run("\u{feff}Title,URL,Username,Password,Notes,OTPAuth\nA,https://a.example,u,p,oi,otpauth://totp/x\n");
         assert_eq!(plan.extras, 1);
         assert_eq!(login(entries(&plan)[0]).3, "oi\nTOTP: otpauth://totp/x");

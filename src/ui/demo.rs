@@ -28,6 +28,7 @@ fn password(name: &str, folder: Option<Id>, username: &str, password: &str) -> I
         site: format!("{}.example", name.to_lowercase().replace(' ', "")),
         password: Zeroizing::new(password.into()),
         notes: Zeroizing::default(),
+        totp: Zeroizing::default(),
     })
 }
 
@@ -130,6 +131,16 @@ pub static SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("nobackup", |s| open(s, Page::Backup)),
     ("security", |s| open(s, Page::Security)),
+    ("one-time-code", |s| {
+        open_on_disk(s);
+        let mut entry = s.session.as_ref().unwrap().entry(&id(3)).unwrap().clone();
+        if let Content::Password { totp, .. } = &mut entry.content {
+            *totp = Zeroizing::new("GEZDGNBVGY3TQOJQ".into());
+        }
+        s.apply(vec![(id(3), Item::Entry(entry))], &[]);
+        s.show(Screen::Page(Page::Kind(Kind::Password)));
+        s.session.as_mut().unwrap().open_entry(id(3), false);
+    }),
     ("old-password", |s| {
         open_on_disk(s);
         let mut entry = s.session.as_ref().unwrap().entry(&id(3)).unwrap().clone();

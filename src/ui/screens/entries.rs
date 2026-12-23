@@ -9,6 +9,7 @@ use rune::{
 use super::{actions, backdrop, bar, empty, note, opened};
 use crate::core::model::{Content, Entry, Id, Kind};
 use crate::core::settings::Order;
+use crate::core::totp::Totp;
 use crate::ui::components::{
     Side, TYPED, Tone, button, closed_secret, coil, disabled, icon_button, open_secret, search_field, split,
 };
@@ -386,7 +387,8 @@ fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, order: usi
         .focus_ring(2.0, 1.0, theme::focus())
         .drag_payload(Dragged(id))
         .drag_preview_label(entry.name.clone())
-        .on_press(move |s: &mut State| {
+        .on_press(move |s: &mut State, tx: &mut Tx| {
+            tx.request_poll();
             let Some(session) = &mut s.session else { return };
             match &mut session.selected {
                 Some(all) => {
@@ -478,7 +480,7 @@ pub fn open_entry(state: &State, session: &Session, id: Id, entry: &Entry, cx: &
     let shown = session.shown;
     let (lines, secret, extra) = match &entry.content {
         Content::Note { text } => return note::open(session, id, entry, text, cx),
-        Content::Password { username, site, password, notes } => ([username.as_str(), site.as_str()], password, notes),
+        Content::Password { username, site, password, notes, .. } => ([username.as_str(), site.as_str()], password, notes),
         Content::Wifi { security, password, notes } => ([security.as_str(), ""], password, notes),
     };
     let drawing = if secret.is_empty() {
@@ -488,7 +490,7 @@ pub fn open_entry(state: &State, session: &Session, id: Id, entry: &Entry, cx: &
     } else {
         closed_secret(if state.settings.show_real_length { secret.chars().count() } else { 16 }, true)
     };
-    let mut body = col().gap(12.0).child(drawing);
+    let mut body = col().gap(12.0).child(drawing).children(entry.content.totp().map(|totp| one_time_code(id, &totp)));
     if shown && !extra.is_empty() {
         body = body.child(
             text(extra.to_string())
@@ -523,6 +525,25 @@ pub fn open_entry(state: &State, session: &Session, id: Id, entry: &Entry, cx: &
         )
     });
     opened(&entry.name, pin_color(entry.content.kind()), lines, copy_username, body, actions(buttons))
+}
+
+fn one_time_code(id: Id, totp: &Totp) -> El {
+    let now = jiff::Timestamp::now().as_second();
+    let code = totp.code(now);
+    let (left, right) = code.split_at(code.len() / 2);
+    let muted = theme::text_on_secret_muted();
+    row()
+        .key("one-time-code")
+        .px(24.0)
+        .gap(12.0)
+        .center_y()
+        .child(text("Código 2FA").font(BODY).color(muted))
+        .child(text(format!("{left} {right}")).font(TITLE).color(theme::text_on_secret()).a11y_hidden())
+        .child(
+            icon_button("copy-code", &icons::COPY, "Copiar código 2FA", muted)
+                .on_press(move |s: &mut State, tx: &mut Tx| s.copy_code(id, tx)),
+        )
+        .child(text(format!("Troca em {} s", totp.seconds_left(now))).font(BODY).color(muted).a11y_hidden())
 }
 
 pub fn show_button(id: Id, shown: bool, label: &str) -> El {

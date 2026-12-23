@@ -116,6 +116,7 @@ fn secret(editor: &Editor, session: &Session) -> El {
                         .on_press(|s: &mut State| {
                             let on = !s.editor.secret.is_revealed();
                             s.editor.secret.set_revealed(on);
+                            s.editor.totp.set_revealed(on);
                         }),
                     )
                     .child(
@@ -124,6 +125,14 @@ fn secret(editor: &Editor, session: &Session) -> El {
                     ),
             ))
             .child(options(session));
+    }
+    if editor.kind == Kind::Password {
+        let label = "Chave 2FA (opcional)";
+        let hint = "Chave em texto ou link otpauth://";
+        let warning = "Junta a senha e o segundo fator no mesmo cofre: quem abrir o cofre terá os dois.";
+        all = all
+            .child(labeled(side, label, field(side, "totp", None, label, hint, &editor.totp, |s| &mut s.editor.totp)))
+            .child(text(warning).font(BODY).color(theme::text_on_secret_muted()).wrap());
     }
     let label = if editor.kind == Kind::Note { "Texto" } else { "Anotações" };
     let notes = field(side, "notes", None, label, "", &editor.notes, |s| &mut s.editor.notes);
