@@ -52,6 +52,7 @@ pub fn login(name: &str, password: &str) -> Item {
             site: "plain-site.example".into(),
             password: Zeroizing::new(password.into()),
             notes: Zeroizing::new("plain-notes".into()),
+            totp: Zeroizing::default(),
         },
         ignored: false,
         history: Vec::new(),

@@ -237,8 +237,13 @@ impl State {
             }
             changed |= self.hide_when_due(now, tx);
             changed |= self.back_up_when_due(now);
-            let next = self.session.as_ref().map_or(now, |session| session.next_backup_check);
-            let next = next.max(now + SignedDuration::from_secs(1));
+            let second = now + SignedDuration::from_secs(1);
+            let next = self.session.as_ref().map_or(now, |session| session.next_backup_check).max(second);
+            let counting = self.session.as_ref().is_some_and(|session| {
+                session.open.and_then(|id| session.entry(&id)).is_some_and(|entry| entry.content.totp().is_some())
+            });
+            let next = if counting { second } else { next };
+            changed |= counting;
             tx.wake_at_unix(self.idle_deadline().map_or(next, |deadline| deadline.min(next)).as_millisecond());
         }
         if self.screen == Screen::Login && self.seconds_to_retry() > 0 {

@@ -4,6 +4,7 @@ use zeroize::Zeroizing;
 
 use super::{Draft, Error, Parsed};
 use crate::core::model::{Content, Entry};
+use crate::core::totp::Totp;
 
 /// Column names of one exporter, lowercase. Empty means the exporter has no such column.
 struct Format {
@@ -16,6 +17,7 @@ struct Format {
     kind: &'static str,
     created: &'static str,
     updated: &'static str,
+    totp: &'static str,
     extras: &'static [(&'static str, &'static str)],
 }
 
@@ -29,16 +31,17 @@ const CHROME: Format = Format {
     kind: "",
     created: "",
     updated: "",
+    totp: "",
     extras: &[],
 };
 const FIREFOX: Format =
     Format { name: "", notes: "", created: "timecreated", updated: "timepasswordchanged", ..CHROME };
-const SAFARI: Format = Format { name: "title", notes: "notes", extras: &[("otpauth", "TOTP")], ..CHROME };
+const SAFARI: Format = Format { name: "title", notes: "notes", totp: "otpauth", ..CHROME };
 const KEEPASSXC: Format = Format {
     folder: "group",
     created: "created",
     updated: "last modified",
-    extras: &[("totp", "TOTP")],
+    totp: "totp",
     ..SAFARI
 };
 const BITWARDEN: Format = Format {
@@ -48,7 +51,8 @@ const BITWARDEN: Format = Format {
     notes: "notes",
     folder: "folder",
     kind: "type",
-    extras: &[("login_totp", "TOTP"), ("fields", "Campos")],
+    totp: "login_totp",
+    extras: &[("fields", "Campos")],
     ..CHROME
 };
 
@@ -111,7 +115,13 @@ fn draft(format: &Format, row: &Row, now: i64) -> Option<Draft> {
     let (site, username, password) = (row.get(format.site), row.get(format.username), row.get(format.password));
     let mut notes = Zeroizing::new(row.get(format.notes).to_owned());
     let mut has_extras = false;
-    for (column, label) in format.extras {
+    let mut totp = Zeroizing::new(row.get(format.totp).to_owned());
+    // A code this app cannot make still reaches the user, in the notes.
+    let unread = Totp::parse(&totp).is_none();
+    if unread {
+        totp.clear();
+    }
+    for (column, label) in unread.then_some(&(format.totp, "TOTP")).into_iter().chain(format.extras) {
         let value = row.get(column);
         if !value.is_empty() {
             has_extras = true;
@@ -127,6 +137,7 @@ fn draft(format: &Format, row: &Row, now: i64) -> Option<Draft> {
             site: site.into(),
             password: Zeroizing::new(password.into()),
             notes,
+            totp,
         },
         _ => return None,
     };

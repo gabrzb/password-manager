@@ -3,6 +3,8 @@ use std::io;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
+use super::totp::Totp;
+
 const BLOCK: usize = 256;
 const KEPT_OLD: usize = 10;
 /// How long the trash keeps an entry.
@@ -82,12 +84,31 @@ impl Entry {
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub enum Content {
-    Password { username: String, site: String, password: Zeroizing<String>, notes: Zeroizing<String> },
+    Password {
+        username: String,
+        site: String,
+        password: Zeroizing<String>,
+        notes: Zeroizing<String>,
+        /// The key of its one-time codes, as the user gave it. Empty when there is none.
+        #[serde(default, skip_serializing_if = "is_blank")]
+        totp: Zeroizing<String>,
+    },
     Note { text: Zeroizing<String> },
     Wifi { security: String, password: Zeroizing<String>, notes: Zeroizing<String> },
 }
 
+fn is_blank(text: &Zeroizing<String>) -> bool {
+    text.is_empty()
+}
+
 impl Content {
+    pub fn totp(&self) -> Option<Totp> {
+        match self {
+            Content::Password { totp, .. } => Totp::parse(totp),
+            _ => None,
+        }
+    }
+
     pub fn password(&self) -> Option<&Zeroizing<String>> {
         match self {
             Content::Password { password, .. } | Content::Wifi { password, .. } => Some(password),

@@ -93,8 +93,8 @@ pub fn view(state: &State, session: &Session, dialog: &Dialog) -> El {
             if plan.extras > 0 {
                 lines.push(format::count(
                     plan.extras,
-                    "com código de uso único ou campo extra, que vai para as anotações",
-                    "com códigos de uso único ou campos extras, que vão para as anotações",
+                    "com campo extra, que vai para as anotações",
+                    "com campos extras, que vão para as anotações",
                 ));
             }
             lines.push("O CSV guarda as senhas abertas. Apague o arquivo depois de importar.".into());

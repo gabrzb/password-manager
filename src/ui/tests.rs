@@ -749,6 +749,29 @@ fn minimizing_locks_only_when_asked() {
 }
 
 #[test]
+fn a_two_factor_key_is_checked_saved_and_shows_its_code() {
+    let mut app = App::open(demo::items());
+    app.click("page-Senhas");
+    let mut save = |key: &'static str| {
+        app.rt.update(move |s, tx| {
+            if !s.editor.active {
+                s.edit_entry([3; 16], tx);
+            }
+            s.editor.totp = TextEdit::new(key).secure();
+            s.save_editor(tx);
+        });
+        app.settle();
+        (app.state().editor.active, app.rt.find("one-time-code").is_some())
+    };
+    assert_eq!(save("não é chave"), (true, false));
+    assert_eq!(save(" gezd gnbv gy3t qojq "), (false, true));
+    app.click("copy-code");
+    assert!(app.notice().starts_with("Código copiado"));
+    let on_disk = Vault::open(&app.state().path, PASSWORD).unwrap().items().unwrap();
+    assert!(on_disk.iter().any(|(_, item)| matches!(item, Item::Entry(entry) if entry.content.totp().is_some())));
+}
+
+#[test]
 fn an_entry_dropped_on_a_row_joins_its_folder() {
     let mut app = App::open(demo::items());
     app.rt.update(|s, tx| s.go(Screen::Page(Page::Kind(Kind::Password)), tx));
