@@ -2,33 +2,33 @@
 
 [![CI](https://github.com/gabrzb/password-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/gabrzb/password-manager/actions/workflows/ci.yml)
 
-Gerenciador de senhas para computador que funciona sem internet. Senhas, notas e redes Wi-Fi ficam em um arquivo cifrado, no lugar que você escolher. Não há conta nem servidor.
+A desktop password manager that works offline. Passwords, notes and Wi-Fi networks live in one encrypted file, wherever you choose to keep it. There is no account and no server.
 
-![Lista de senhas do Lacre, separada por pastas, com avisos de senha repetida e muito comum](assets/screenshots/passwords.png)
+![Lacre's password list, grouped by folder, with warnings for repeated and very common passwords](assets/screenshots/passwords.png)
 
 > [!WARNING]
-> Não existe recuperação de senha. Quem esquece a senha do cofre, ou perde o arquivo-chave quando ele é exigido, perde o acesso a tudo, inclusive aos backups.
+> There is no password recovery. If you forget the vault password, or lose the key file when the vault requires one, you lose access to everything, including the backups.
 
-O Lacre está na versão 0.1.0, não passou por auditoria externa e ainda não tem instalador: é preciso [compilar](#instalação).
+Lacre is at version 0.1.0, has had no external audit and has no installer yet, so you need to [build it](#installation). The interface is in Brazilian Portuguese only.
 
-## O que ele faz
+## Features
 
-- **Registros:** guarda senhas, notas e redes Wi-Fi, com pastas e busca.
-- **Códigos de duas etapas:** gera o código TOTP a partir da chave ou do link `otpauth://` do site.
-- **Gerador:** sorteia senhas de 8 a 64 caracteres ou de 4 a 9 palavras em português.
-- **Avisos:** aponta senhas muito comuns, curtas, repetidas, fracas ou com mais de 1 ano. A conta é feita no seu computador.
-- **Histórico e lixeira:** guarda as 10 últimas senhas de cada registro e mantém os excluídos por 30 dias.
-- **Backup:** copia o cofre para outra pasta, quando você mandar ou todo dia. O automático vem desligado.
-- **Importação:** lê o CSV do Chrome, Firefox, Safari, Bitwarden e KeePassXC.
-- **Aparência:** tem quatro temas, texto ajustável e opção de reduzir o movimento.
+- **Entries:** stores passwords, notes and Wi-Fi networks, with folders and search.
+- **Two-factor codes:** generates TOTP codes from a site's key or `otpauth://` link.
+- **Generator:** creates passwords of 8 to 64 characters, or of 4 to 9 Portuguese words.
+- **Warnings:** points out passwords that are very common, short, repeated, weak or more than a year old. The check runs on your computer.
+- **History and trash:** keeps the last 10 passwords of each entry, and deleted entries for 30 days.
+- **Backups:** copies the vault to another folder, on demand or daily. Automatic backups are off by default.
+- **Import:** reads CSV files from Chrome, Firefox, Safari, Bitwarden and KeePassXC.
+- **Appearance:** has four themes, adjustable text size and a reduced motion option.
 
-| Abrir o cofre | Gerador | Segurança |
+| Unlocking | Generator | Security |
 | --- | --- | --- |
-| ![Tela de abertura, com um pino de fechadura para cada caractere digitado](assets/screenshots/login.png) | ![Gerador, com a senha sorteada desenhada como o corte de uma chave](assets/screenshots/generator.png) | ![Tela de segurança, com as senhas que pedem atenção](assets/screenshots/security.png) |
+| ![Unlock screen, with one lock pin for each character typed](assets/screenshots/login.png) | ![Generator, with the new password drawn as the cuts of a key](assets/screenshots/generator.png) | ![Security screen, listing the passwords that need attention](assets/screenshots/security.png) |
 
-## Instalação
+## Installation
 
-Você precisa do [Rust](https://rustup.rs) estável e de um compilador C, usado para o SQLite embutido. A internet só é necessária para baixar as dependências.
+You need stable [Rust](https://rustup.rs) and a C compiler, which builds the bundled SQLite. An internet connection is only needed to download the dependencies.
 
 ```sh
 git clone https://github.com/gabrzb/password-manager.git
@@ -37,101 +37,101 @@ cargo build --release --locked
 ./target/release/lacre
 ```
 
-No Windows, o programa fica em `target\release\lacre.exe`. No Linux com X11, instale também a biblioteca `libxkbcommon-x11` (`libxkbcommon-x11-0` no Ubuntu).
+On Windows, the program is at `target\release\lacre.exe`. On Linux with X11, also install the `libxkbcommon-x11` library (`libxkbcommon-x11-0` on Ubuntu).
 
-| Sistema | Situação |
+| System | Status |
 | --- | --- |
-| Linux, Windows e macOS | Compilados e testados no CI |
-| Android e iOS | O CI confere que o código compila, mas ainda não há aplicativo |
+| Linux, Windows and macOS | Built and tested in CI |
+| Android and iOS | CI checks that the code compiles, but there is no app yet |
 
-## Primeiros passos
+## Getting started
 
-1. Crie um cofre com uma senha forte. Quatro ou mais palavras que não combinam entre si funcionam bem.
-2. Para trazer senhas de outro programa, exporte um CSV e clique em **Importar CSV**, na página **Todos os registros**. Depois apague o CSV, porque ele guarda tudo sem proteção.
-3. Em **Backup**, escolha uma pasta, de preferência em outro disco.
+1. Create a vault with a strong password. Four or more unrelated words work well.
+2. To bring passwords from another program, export a CSV and click **Importar CSV** (Import CSV) on the **Todos os registros** (All entries) page. Delete the CSV afterwards, because it holds everything unprotected.
+3. Under **Backup**, choose a folder, preferably on another disk.
 
-| Atalho | Ação |
+| Shortcut | Action |
 | --- | --- |
-| `Ctrl+N` | Novo registro |
-| `Ctrl+F` | Buscar |
-| `Ctrl+S` | Salvar o registro em edição |
-| `Ctrl+L` | Bloquear o cofre |
+| `Ctrl+N` | New entry |
+| `Ctrl+F` | Search |
+| `Ctrl+S` | Save the entry being edited |
+| `Ctrl+L` | Lock the vault |
 
-No macOS, use `Cmd` no lugar de `Ctrl`.
+On macOS, use `Cmd` instead of `Ctrl`.
 
-## Segurança
+## Security
 
-### Como o cofre é protegido
+### How the vault is protected
 
-1. O Argon2id (256 MiB de memória, 3 passagens) transforma a senha do cofre em uma chave. Se houver arquivo-chave, ele entra nessa conta.
-2. Essa chave abre outra, sorteada na criação do cofre, que cifra os registros.
-3. Cada registro é cifrado separadamente com XChaCha20-Poly1305. O Lacre recusa o cofre se um registro tiver sido alterado ou trocado por outro.
+1. Argon2id (256 MiB of memory, 3 passes) turns the vault password into a key. If the vault uses a key file, it goes into this step too.
+2. That key unlocks a second, randomly generated key, which encrypts the entries.
+3. Each entry is encrypted separately with XChaCha20-Poly1305. Lacre refuses to open the vault if an entry was altered or swapped with another.
 
-Trocar a senha do cofre também troca a chave dos registros e cifra tudo de novo. Os backups antigos continuam abrindo com a senha da época em que foram feitos.
+Changing the vault password also replaces the second key and encrypts everything again. Older backups still open with the password they were made with.
 
-### Com o programa aberto
+### While the program is open
 
-- O cofre bloqueia após 5 minutos sem uso, quando o computador dorme e quando a tela é bloqueada. Bloquear ao minimizar é opcional.
-- A senha copiada sai da área de transferência em 30 segundos, e a senha mostrada volta a ficar escondida no mesmo tempo. Dá para mudar os dois prazos.
-- A partir da terceira senha errada seguida, é preciso esperar antes de tentar de novo, até 30 segundos.
-- No Linux e no macOS, o programa limita os despejos de memória para que uma falha não grave o cofre aberto no disco.
+- The vault locks after 5 minutes without use, when the computer sleeps and when the screen is locked. Locking on minimize is optional.
+- A copied password leaves the clipboard after 30 seconds, and a revealed password is hidden again after the same time. You can change both delays.
+- From the third wrong password in a row, you have to wait before trying again, for up to 30 seconds.
+- On Linux and macOS, the program limits core dumps so that a crash does not write the open vault to disk.
 
-### O que ele não protege
+### What it does not protect against
 
-- **Computador invadido:** um programa malicioso pode ler o que você digita, copia ou mostra na tela.
-- **Dados fora da cifra:** o arquivo do cofre revela quantos itens existem e o tamanho aproximado de cada um. O arquivo de preferências guarda, sem cifra, os caminhos dos cofres, dos backups e do arquivo-chave.
-- **Pastas compartilhadas no Windows:** quem pode ler a pasta pode copiar o cofre cifrado. No Linux e no macOS, o arquivo é criado só para o seu usuário.
+- **A compromised computer:** malware can read what you type, copy or show on the screen.
+- **Unencrypted details:** the vault file reveals how many items it has and the approximate size of each. The preferences file stores the paths of vaults, backups and key files in plain text.
+- **Shared folders on Windows:** anyone who can read the folder can copy the encrypted vault. On Linux and macOS, the file is created for your user only.
 
-### Conferindo que ele não usa a rede
+### Checking that it stays offline
 
 ```sh
-./check-offline.sh --crates-only  # procura bibliotecas de rede nas dependências
-./check-offline.sh                # também abre o programa e conta tentativas de conexão
+./check-offline.sh --crates-only  # looks for network libraries in the dependencies
+./check-offline.sh                # also opens the program and counts connection attempts
 ```
 
-O CI roda a primeira forma. A segunda só funciona no Linux, em uma sessão gráfica.
+CI runs the first form. The second only works on Linux, in a graphical session.
 
-## Arquivos e backups
+## Files and backups
 
-| O quê | Onde |
+| What | Where |
 | --- | --- |
-| Cofre (`.lacre`) | Na pasta que você escolher |
-| Preferências | `~/.config/lacre/settings.json`, ou em `$XDG_CONFIG_HOME/lacre` |
-| Backups | Na pasta escolhida, como `Casa-20261222T120000Z.lacre` |
+| Vault (`.lacre`) | In the folder you choose |
+| Preferences | `~/.config/lacre/settings.json`, or under `$XDG_CONFIG_HOME/lacre` |
+| Backups | In the chosen folder, named like `Casa-20261222T120000Z.lacre` |
 
-Cada cópia é reaberta, decifrada e comparada com o cofre antes de valer como backup. Ao restaurar, o cofre atual é guardado ao lado com `-before-restore` no nome.
+Each copy is reopened, decrypted and compared with the vault before it counts as a backup. When you restore one, the current vault is kept next to it with `-before-restore` in its name.
 
-O backup automático roda no horário escolhido, com o cofre aberto, e ao fechar o cofre se algo mudou. Só ele apaga cópias antigas. No prazo padrão, de 1 ano, ficam todas as das últimas 48 horas e a mais recente de cada um dos últimos 7 dias, 4 semanas e 12 meses com cópias.
+Automatic backups run at the chosen hour while the vault is open, and when the vault closes if something changed. Only they delete old copies. With the default retention of 1 year, Lacre keeps every copy from the last 48 hours, plus the newest copy from each of the last 7 days, 4 weeks and 12 months that have one.
 
-## Desenvolvimento
+## Development
 
-O Lacre é escrito em Rust, com interface em [Rune](https://github.com/anomalyco/rune) e armazenamento em SQLite.
+Lacre is written in Rust, with its interface built on [Rune](https://github.com/anomalyco/rune) and its storage on SQLite.
 
 ```text
-src/core/            cifra, cofre, backup, importação e gerador, sem interface
-src/ui/              estado, atalhos e diálogos
-src/ui/screens/      uma tela por arquivo
-src/ui/components/   peças usadas em várias telas
+src/core/            encryption, vault, backups, import and generator, with no interface
+src/ui/              state, shortcuts and dialogs
+src/ui/screens/      one file per screen
+src/ui/components/   parts shared by several screens
 ```
 
 ```sh
 cargo test --locked
 ```
 
-A feature `inspect` traz cenas prontas com um cofre fictício. É assim que as imagens deste README são geradas:
+The `inspect` feature adds ready-made scenes with a fictional vault. The images in this README come from them:
 
 ```sh
 cargo run --features inspect -- --scene passwords --snap assets/screenshots/passwords.png
 ```
 
-As cenas estão em [`src/ui/demo.rs`](src/ui/demo.rs). Não use `inspect` em builds de uso real, porque ela abre um socket de inspeção.
+The scenes are in [`src/ui/demo.rs`](src/ui/demo.rs). Do not enable `inspect` in builds you use with real data, because it opens an inspection socket.
 
-## Créditos
+## Credits
 
-- Ícones: [Phosphor Icons](https://phosphoricons.com), [licença MIT](assets/icons/LICENSE)
-- Fonte: Atkinson Hyperlegible Next, [SIL Open Font License 1.1](assets/fonts/OFL.txt)
-- Palavras em português: lista BIP 39, [licença MIT](assets/words/LICENSE)
+- Icons: [Phosphor Icons](https://phosphoricons.com), [MIT license](assets/icons/LICENSE)
+- Font: Atkinson Hyperlegible Next, [SIL Open Font License 1.1](assets/fonts/OFL.txt)
+- Portuguese words: BIP 39 list, [MIT license](assets/words/LICENSE)
 
-## Licença
+## License
 
-O código do Lacre é distribuído sob a [licença MIT](LICENSE). Os ícones, a fonte e a lista de palavras seguem as licenças citadas em [Créditos](#créditos).
+Lacre's code is released under the [MIT license](LICENSE). The icons, font and word list keep the licenses listed under [Credits](#credits).
