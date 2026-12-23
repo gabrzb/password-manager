@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use jiff::{SignedDuration, Timestamp};
 use rune::{FileDialogOptions, Tx};
@@ -10,6 +11,8 @@ use crate::core::crypto;
 use crate::core::model::Item;
 use crate::core::vault::{Error, Vault};
 
+/// How long the lock takes to turn before the vault shows.
+const TURN: Duration = Duration::from_millis(320);
 const FREE_ATTEMPTS: u32 = 3;
 const LONGEST_WAIT: u32 = 30;
 
@@ -43,7 +46,12 @@ impl State {
                 }
                 state.busy = false;
                 match result {
-                    Ok(session) => state.enter(session),
+                    Ok(session) if state.still.get() => state.enter(session),
+                    Ok(session) => {
+                        state.busy = true;
+                        state.opening = Some((session, Instant::now() + TURN));
+                        tx.animated();
+                    }
                     Err(Error::Crypto(crypto::Error::Unopened)) => state.refuse(tx),
                     Err(e) => state.fail(e.to_string()),
                 }
@@ -53,6 +61,7 @@ impl State {
     }
 
     fn refuse(&mut self, tx: &mut Tx) {
+        tx.animated();
         self.failures += 1;
         self.login_failed = true;
         self.form.password.clear();
@@ -176,6 +185,16 @@ impl State {
     pub fn tick(&mut self, tx: &mut Tx) -> bool {
         let now = Timestamp::now();
         let mut changed = false;
+        if let Some((_, due)) = &self.opening {
+            let left = due.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                let session = self.opening.take().map(|(session, _)| session);
+                session.into_iter().for_each(|session| self.enter(session));
+                changed = true;
+            } else {
+                tx.wake_after(left);
+            }
+        }
         if self.session.is_some() {
             if now < self.last_activity {
                 self.last_activity = now;
@@ -190,7 +209,7 @@ impl State {
             tx.wake_at_unix(self.idle_deadline().min(next.max(now + SignedDuration::from_secs(1))).as_millisecond());
         }
         if self.screen == Screen::Login && self.seconds_to_retry() > 0 {
-            tx.wake_after(std::time::Duration::from_millis(250));
+            tx.wake_after(Duration::from_millis(250));
             changed = true;
         }
         changed
