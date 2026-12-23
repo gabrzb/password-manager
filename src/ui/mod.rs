@@ -1,17 +1,166 @@
+mod access;
+mod backups;
 pub mod components;
-pub mod theme;
+#[cfg(any(test, feature = "inspect"))]
+mod demo;
+mod dialog;
+mod editor;
+mod format;
+mod icons;
+mod jobs;
+mod screens;
+mod state;
+#[cfg(test)]
+mod tests;
+mod theme;
 
-use rune::tok::type_;
-use rune::{AppSpec, Cx, El, el, text};
+use rune::{App, AppSpec, Cx, El, KeyEvent, PowerEvent, QuitReason, QuitResponse, Tx, col, el, row, text};
 
-#[derive(Default)]
-pub struct State;
+use components::{icon_button, sidebar};
+use screens::{backup, create, dialogs, editor as editor_screen, entries, generator, home, login, preferences, security, vaults};
+use state::{Page, Screen, State};
+use theme::BODY;
 
-pub fn app() -> AppSpec<State> {
-    AppSpec::new("Lacre", (1280.0, 800.0), State::default, view)
+const MIN_SIZE: (f32, f32) = (1100.0, 660.0);
+
+static FONTS: &[&[u8]] = &[include_bytes!("../../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf")];
+
+pub fn run() {
+    rune::set_app_id("app.lacre.Lacre");
+    App::new(spec())
+        .on_key_capture(|state, _, _| {
+            state.touch();
+            false
+        })
+        .on_power(|state, event, tx| {
+            if matches!(event, PowerEvent::WillSleep | PowerEvent::ScreenLocked) && state.session.is_some() {
+                state.lock(tx);
+            }
+        })
+        .on_quit_request_with_reason(|state, reason, tx| {
+            let done = state.request_quit(tx);
+            if done || reason == QuitReason::SessionEnd { QuitResponse::Quit } else { QuitResponse::Defer }
+        })
+        .run();
 }
 
-fn view(_: &State, _: &mut Cx<State>) -> El {
-    let name = text("Lacre").font(type_::TITLE).color(theme::text_on_identity());
-    components::split(name, el())
+fn spec() -> AppSpec<State> {
+    AppSpec {
+        min_size: Some(MIN_SIZE),
+        fonts: FONTS,
+        families: ("Atkinson Hyperlegible Next", "ui-monospace"),
+        setup: Some(|state, waker| {
+            state.jobs.waker = Some(waker);
+            state.read_start();
+        }),
+        poll: Some(|state, _, tx| {
+            let finished = state.finish_jobs(tx);
+            state.tick(tx) || finished
+        }),
+        on_key: Some(shortcut),
+        #[cfg(feature = "inspect")]
+        scenes: demo::SCENES,
+        ..AppSpec::new("Lacre", (1280.0, 760.0), State::load, view)
+    }
+}
+
+fn shortcut(state: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
+    let Screen::Page(page) = state.screen else { return false };
+    if state.dialog.is_some() {
+        return false;
+    }
+    if key.is_command('l') {
+        state.go(Screen::Login, tx);
+    } else if key.is_command('f') {
+        tx.focus("search", true);
+    } else if key.is_command('s') && state.editor.active {
+        state.save_editor(tx);
+    } else if key.is_command('n') && !state.editor.active {
+        let kind = if let Page::Kind(kind) = page { kind } else { crate::core::model::Kind::Password };
+        state.new_entry(kind, None, tx);
+    } else {
+        return false;
+    }
+    true
+}
+
+fn view(state: &State, cx: &mut Cx<State>) -> El {
+    // Larger text never shrinks the page below the size its layout needs.
+    let (width, height) = cx.window_size();
+    let room = state.zoom.get() * (width / MIN_SIZE.0).min(height / MIN_SIZE.1);
+    state.zoom.set((state.settings.text_size as f32 / 14.0).min(room.max(1.0)));
+    cx.zoom(state.zoom.get());
+    let reduce = state.settings.reduce_motion || cx.system_reduced_motion();
+    cx.reduced_motion(reduce);
+    let mut root = el()
+        .key("root")
+        .w_full()
+        .h_full()
+        .fill(theme::surface_secret())
+        .on_pointer_move_local(|s: &mut State, _, _| s.touch())
+        .child(match (state.screen, &state.session) {
+            (Screen::Create, _) => create::view(state),
+            (Screen::Login, _) => login::view(state, cx),
+            (Screen::Page(page), Some(session)) => {
+                let content = if state.editor.active {
+                    editor_screen::view(state, session)
+                } else if page == Page::Home && !state.search.text.is_empty() {
+                    entries::view(state, session, None, cx)
+                } else {
+                    match page {
+                        Page::Home => home::view(state, session, cx),
+                        Page::All => entries::view(state, session, None, cx),
+                        Page::Kind(kind) => entries::view(state, session, Some(kind), cx),
+                        Page::Generator => generator::view(session, cx),
+                        Page::Backup => backup::view(state, session),
+                        Page::Security => security::view(state, session, cx),
+                        Page::Preferences => preferences::view(state),
+                    }
+                };
+                row()
+                    .w_full()
+                    .h_full()
+                    .child(sidebar(state, session, page))
+                    .child(col().key("page").role("main").grow(1.0).min_w(0.0).h_full().child(content))
+            }
+            _ => vaults::view(state),
+        });
+    if let (Some(dialog), Some(session)) = (&state.dialog, &state.session) {
+        root = root.child(dialogs::view(state, session, dialog));
+    } else if let Some(notice) = &state.notice {
+        root = root.child(notice_bar(notice));
+    }
+    root
+}
+
+fn notice_bar(notice: &state::Notice) -> El {
+    let (fill, ink) = if notice.error {
+        (theme::pin_misaligned(), theme::text_on_secret())
+    } else {
+        (theme::action_on_identity(), theme::text_on_secret())
+    };
+    row().key("notice-layer").pin_frac(Some(0.0), None, Some(0.0), Some(0.0)).pb(24.0).justify_center().child(
+        row()
+            .key("notice")
+            .max_w(720.0)
+            .pl(20.0)
+            .pr(8.0)
+            .pt(8.0)
+            .pb(8.0)
+            .gap(12.0)
+            .center_y()
+            .radius(theme::RADIUS_SURFACE)
+            .fill(fill)
+            .border(1.0, theme::border_on_identity())
+            .child(
+                text(notice.text.clone())
+                    .key("notice-text")
+                    .font(BODY)
+                    .color(ink)
+                    .wrap()
+                    .shrink()
+                    .live_region(if notice.error { rune::LiveRegion::Assertive } else { rune::LiveRegion::Polite }),
+            )
+            .child(icon_button("notice-close", &icons::X, "Fechar aviso", ink).on_press(|s: &mut State| s.notice = None)),
+    )
 }
