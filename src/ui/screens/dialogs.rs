@@ -1,9 +1,9 @@
 use rune::{El, ScrollSpec, Tx, col, el, row, text};
 
-use crate::core::model::Kind;
-use crate::ui::components::{Side, Tone, button, disabled, field, labeled};
+use crate::core::model::{Id, Kind};
+use crate::ui::components::{Side, Tone, button, disabled, field, icon_button, labeled};
 use crate::ui::dialog::Dialog;
-use crate::ui::format;
+use crate::ui::{format, icons};
 use crate::ui::state::{Session, State};
 use crate::ui::theme::{self, BODY, TITLE};
 
@@ -27,6 +27,14 @@ pub fn view(state: &State, session: &Session, dialog: &Dialog) -> El {
             "O registro some deste cofre e dos próximos backups.".to_string(),
             "Excluir",
         ),
+        Dialog::History(id) => {
+            fields.push(old_passwords(session, *id));
+            (
+                format!("Senhas antigas de {}", name(id)),
+                "Para quando o site não aceitar a nova. Elas ficam cifradas no cofre.".into(),
+                "Apagar todas",
+            )
+        }
         Dialog::NewFolder(_) => {
             fields.push(name_field("Nome da pasta", state));
             ("Nova pasta".into(), String::new(), "Criar pasta")
@@ -159,6 +167,34 @@ pub fn view(state: &State, session: &Session, dialog: &Dialog) -> El {
         .center()
         .fill(theme::overlay())
         .child(panel.child(buttons))
+}
+
+fn old_passwords(session: &Session, id: Id) -> El {
+    let mut all = col().key("old-passwords").role("list").max_h(320.0).scroll(ScrollSpec::default());
+    let zone = jiff::tz::TimeZone::system();
+    for (index, old) in session.entry(&id).map_or(&[][..], |entry| &entry.history).iter().enumerate() {
+        let until = jiff::Timestamp::from_second(old.until)
+            .map_or(String::new(), |at| format::day_and_time(at, jiff::Timestamp::now(), &zone));
+        let copy = icon_button("copy-old", &icons::COPY, &format!("Copiar a trocada em {until}"), theme::text_on_secret())
+            .on_press(move |s: &mut State, tx: &mut Tx| {
+                let Some(entry) = s.session.as_ref().and_then(|session| session.entry(&id)) else { return };
+                let Some(old) = entry.history.get(index) else { return };
+                let secret = old.password.to_string();
+                s.copy_secret(secret, "Senha antiga copiada", tx);
+                s.dialog = None;
+            });
+        all = all.child(
+            row()
+                .key(format!("old-{index}"))
+                .role("listitem")
+                .h(48.0)
+                .gap(12.0)
+                .center_y()
+                .child(text(format!("Trocada: {until}")).font(BODY).color(theme::text_on_secret()).grow(1.0))
+                .child(copy),
+        );
+    }
+    all
 }
 
 fn destinations(session: &Session, kind: Kind) -> El {

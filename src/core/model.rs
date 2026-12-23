@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 const BLOCK: usize = 256;
+const KEPT_OLD: usize = 10;
 
 pub type Id = [u8; 16];
 
@@ -31,6 +32,31 @@ pub struct Entry {
     /// The user dismissed the warning about this password.
     #[serde(default)]
     pub ignored: bool,
+    /// Passwords this entry had before, newest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub history: Vec<OldPassword>,
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct OldPassword {
+    pub password: Zeroizing<String>,
+    /// When it was replaced, in Unix seconds.
+    pub until: i64,
+}
+
+impl Entry {
+    /// The history after this entry's password gives way to `new`.
+    pub fn history_after(&self, new: &Content, now: i64) -> Vec<OldPassword> {
+        let mut history = self.history.clone();
+        if let Some(old) = self.content.password()
+            && !old.is_empty()
+            && new.password() != Some(old)
+        {
+            history.insert(0, OldPassword { password: old.clone(), until: now });
+            history.truncate(KEPT_OLD);
+        }
+        history
+    }
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -41,6 +67,13 @@ pub enum Content {
 }
 
 impl Content {
+    pub fn password(&self) -> Option<&Zeroizing<String>> {
+        match self {
+            Content::Password { password, .. } | Content::Wifi { password, .. } => Some(password),
+            Content::Note { .. } => None,
+        }
+    }
+
     pub fn kind(&self) -> Kind {
         match self {
             Content::Password { .. } => Kind::Password,
@@ -93,6 +126,7 @@ mod tests {
             updated: 2,
             content: Content::Note { text: Zeroizing::new(text.into()) },
             ignored: false,
+            history: Vec::new(),
         })
     }
 

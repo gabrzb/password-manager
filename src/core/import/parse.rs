@@ -143,6 +143,7 @@ fn draft(format: &Format, row: &Row, now: i64) -> Option<Draft> {
             updated,
             content,
             ignored: false,
+            history: Vec::new(),
         },
         has_extras,
     })

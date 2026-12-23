@@ -124,17 +124,11 @@ impl Editor {
             updated: now,
             // A dismissed warning belongs to the old password.
             ignored: original.is_some_and(|entry| {
-                entry.ignored && password(&entry.content) == password(&content)
+                entry.ignored && entry.content.password() == content.password()
             }),
+            history: original.map_or(Vec::new(), |entry| entry.history_after(&content, now)),
             content,
         }
-    }
-}
-
-fn password(content: &Content) -> &str {
-    match content {
-        Content::Password { password, .. } | Content::Wifi { password, .. } => password,
-        Content::Note { .. } => "",
     }
 }
 

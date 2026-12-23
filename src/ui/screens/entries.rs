@@ -504,6 +504,12 @@ pub fn open_entry(state: &State, session: &Session, id: Id, entry: &Entry, cx: &
         show_button(id, shown, if shown { "Esconder" } else { "Mostrar" }),
     ];
     buttons.extend(edit_buttons(id));
+    if !entry.history.is_empty() {
+        buttons.push(
+            button(Tone::QuietOnSecret, "opened-history", Some(&icons::CLOCK), "Senhas antigas")
+                .on_press(move |s: &mut State| s.ask(Dialog::History(id))),
+        );
+    }
     let has_username = entry.content.kind() == Kind::Password && !lines[0].is_empty();
     let copy_username = has_username.then(|| {
         let username = lines[0].to_string();

@@ -3,6 +3,7 @@ use rune::Icon;
 pub static ARCHIVE: Icon = Icon::svg("archive", include_str!("../../assets/icons/archive.svg"));
 pub static CHECK_CIRCLE: Icon = Icon::svg("check-circle", include_str!("../../assets/icons/check-circle.svg"));
 pub static CIRCLE: Icon = Icon::svg("circle", include_str!("../../assets/icons/circle.svg"));
+pub static CLOCK: Icon = Icon::svg("clock-counter-clockwise", include_str!("../../assets/icons/clock-counter-clockwise.svg"));
 pub static COPY: Icon = Icon::svg("copy", include_str!("../../assets/icons/copy.svg"));
 pub static DICE_FIVE: Icon = Icon::svg("dice-five", include_str!("../../assets/icons/dice-five.svg"));
 pub static EYE_SLASH: Icon = Icon::svg("eye-slash", include_str!("../../assets/icons/eye-slash.svg"));

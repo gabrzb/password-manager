@@ -54,5 +54,6 @@ pub fn login(name: &str, password: &str) -> Item {
             notes: Zeroizing::new("plain-notes".into()),
         },
         ignored: false,
+        history: Vec::new(),
     })
 }
