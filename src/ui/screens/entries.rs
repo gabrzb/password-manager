@@ -1,15 +1,18 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use rune::{Color, Cx, El, Icon, ScrollSpec, Shape, Tx, canvas, col, el, icon, row, text};
+use rune::{
+    Color, Curve, Cx, Easing, El, GrowthSpec, Icon, ScrollSpec, Shape, Spring, Transition, Tx, canvas, col, el,
+    icon, row, text,
+};
 
 use super::{actions, backdrop, bar, empty, note, opened};
 use crate::core::model::{Content, Entry, Id, Kind};
 use crate::ui::components::{
-    Side, Tone, button, closed_secret, coil, icon_button, open_secret, search_field, split,
+    Side, TYPED, Tone, button, closed_secret, coil, icon_button, open_secret, search_field, split,
 };
 use crate::ui::dialog::Dialog;
-use crate::ui::state::{Session, State};
+use crate::ui::state::{Session, State, line};
 use crate::ui::theme::{self, BODY, TITLE};
 use crate::ui::{format, icons};
 
@@ -17,13 +20,17 @@ const ROW: f32 = 48.0;
 const FOLDER_ROW: f32 = 44.0;
 const HEADER: f32 = 32.0;
 const SQUEEZED: usize = 12;
+const STRETCH: Spring = Spring::new(0.307, 0.12);
+/// Rows further down enter together with this one, so a long list is never waited for.
+const LAST_STAGGERED: usize = 15;
 
 #[derive(Clone)]
 struct Dragged(Id);
 
 enum Row {
     Folder { id: Option<Id>, name: String, count: usize },
-    Entry { id: Id, in_folder: bool },
+    /// `order` counts from the top of the folder, or of the list.
+    Entry { id: Id, order: usize, in_folder: bool },
     Squeezed { id: Option<Id>, entries: Vec<bool> },
     Gap(usize),
 }
@@ -93,7 +100,7 @@ pub fn view(state: &State, session: &Session, kind: Option<Kind>, cx: &mut Cx<St
     }
     if entries.is_empty() && !state.search.text.is_empty() {
         let clear = button(Tone::QuietOnSecret, "clear", None, "Limpar busca")
-            .on_press(|s: &mut State| s.search = crate::ui::state::line());
+            .on_press(|s: &mut State| s.search = line());
         return page.child(backdrop(empty("Nada achado", "Nenhum registro combina com a busca.", [clear])));
     }
     let page = match session.open.and_then(|id| Some((id, session.entry(&id)?))) {
@@ -102,7 +109,7 @@ pub fn view(state: &State, session: &Session, kind: Option<Kind>, cx: &mut Cx<St
     };
     let rows = match kind {
         Some(kind) if state.search.text.is_empty() => by_folder(session, kind, &entries),
-        _ => entries.iter().map(|(id, _)| Row::Entry { id: **id, in_folder: false }).collect(),
+        _ => plain(&entries),
     };
     page.child(backdrop(list(rows)))
 }
@@ -161,11 +168,15 @@ fn nothing_yet(kind: Option<Kind>) -> El {
     empty(title, hint, buttons)
 }
 
+fn plain(entries: &[(&Id, &Entry)]) -> Vec<Row> {
+    entries.iter().enumerate().map(|(order, (id, _))| Row::Entry { id: **id, order, in_folder: false }).collect()
+}
+
 fn by_folder(session: &Session, kind: Kind, entries: &[(&Id, &Entry)]) -> Vec<Row> {
     let mut folders: Vec<(Option<Id>, String)> =
         session.folders(kind).map(|(id, name)| (Some(*id), name.to_string())).collect();
     if folders.is_empty() {
-        return entries.iter().map(|(id, _)| Row::Entry { id: **id, in_folder: false }).collect();
+        return plain(entries);
     }
     folders.sort_by_cached_key(|(_, name)| format::fold(name));
     let known: HashSet<Id> = folders.iter().filter_map(|(id, _)| *id).collect();
@@ -183,7 +194,7 @@ fn by_folder(session: &Session, kind: Kind, entries: &[(&Id, &Entry)]) -> Vec<Ro
             let warned = inside.iter().map(|id| session.problems.contains_key(id)).collect();
             rows.push(Row::Squeezed { id, entries: warned });
         } else {
-            rows.extend(inside.into_iter().map(|id| Row::Entry { id, in_folder: true }));
+            rows.extend(inside.into_iter().enumerate().map(|(order, id)| Row::Entry { id, order, in_folder: true }));
         }
         rows.push(Row::Gap(index));
     }
@@ -197,7 +208,7 @@ fn list(rows: Vec<Row>) -> El {
         .key("rows")
         .role("list")
         .w_full()
-        .growth(rune::GrowthSpec::default())
+        .growth(GrowthSpec { spring: STRETCH, ..GrowthSpec::default() })
         .virtual_rows(
             rows.len(),
             ROW,
@@ -214,8 +225,8 @@ fn list(rows: Vec<Row>) -> El {
                 let Some(session) = &state.session else { return el() };
                 match &rows[i] {
                     Row::Folder { id, name, count } => folder(session, *id, name, *count),
-                    Row::Entry { id, in_folder } => match session.entry(id) {
-                        Some(entry) => entry_row(state, session, *id, entry, *in_folder),
+                    Row::Entry { id, order, in_folder } => match session.entry(id) {
+                        Some(entry) => entry_row(state, session, *id, entry, *order, *in_folder),
                         None => el(),
                     },
                     Row::Squeezed { entries, .. } => squeezed(entries),
@@ -232,10 +243,17 @@ fn folder_key(id: Option<Id>) -> String {
 
 fn folder(session: &Session, id: Option<Id>, name: &str, count: usize) -> El {
     let closed = session.collapsed.contains(&id);
-    let toggle = move |s: &mut State| {
-        if let Some(session) = &mut s.session
-            && !session.collapsed.remove(&id)
-        {
+    // The header is always drawn, even over an empty folder.
+    if session.stretched == Some(id) {
+        session.drawn_flat.set(true);
+    }
+    let toggle = move |s: &mut State, tx: &mut Tx| {
+        let Some(session) = &mut s.session else { return };
+        if session.collapsed.remove(&id) {
+            session.stretched = Some(id);
+            session.drawn_flat.set(false);
+            tx.request_poll();
+        } else {
             session.collapsed.insert(id);
         }
     };
@@ -281,11 +299,16 @@ fn folder(session: &Session, id: Option<Id>, name: &str, count: usize) -> El {
                     .on_press(move |s: &mut State| s.ask(Dialog::DeleteFolder(id, kind))),
             );
     }
-    split(col().w(theme::NAME_WIDTH).child(name_row), el())
-        .h(HEADER)
-        .on_payload_drop_as::<State, Dragged>(move |s, dragged, _, _| {
-            s.move_entries(&HashSet::from([dragged.0]), id);
-        })
+    takes_entries(split(col().w(theme::NAME_WIDTH).child(name_row), el()).h(HEADER), id)
+}
+
+/// Dropping an entry on any part of a folder moves it there.
+fn takes_entries(row: El, folder: Option<Id>) -> El {
+    row.on_payload_drop_as::<State, Dragged>(move |s, dragged, _, tx| {
+        tx.animated();
+        tx.motion(TYPED);
+        s.move_entries(&HashSet::from([dragged.0]), folder);
+    })
 }
 
 /// A closed folder: its pins pressed together inside the spring.
@@ -306,12 +329,17 @@ fn squeezed(entries: &[bool]) -> El {
         .child(coil(height + 4.0, (shown / 2).max(1)).absolute(24.0, 0.0))
 }
 
-fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, in_folder: bool) -> El {
+fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, order: usize, in_folder: bool) -> El {
     let kind = entry.content.kind();
     let problem = session.problems.get(&id);
     let is_open = session.open == Some(id);
     let selected = session.selected.as_ref().map(|all| all.contains(&id));
-    let height = if in_folder { FOLDER_ROW } else { ROW };
+    let folded = in_folder && order <= LAST_STAGGERED && session.stretched == Some(session.shelf(entry));
+    let height = match (folded, in_folder) {
+        (true, _) => 1.0,
+        (_, true) => FOLDER_ROW,
+        _ => ROW,
+    };
     let ink = theme::text_on_secret();
     let left_glyph = match selected {
         Some(true) => &icons::CHECK_CIRCLE,
@@ -376,6 +404,19 @@ fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, in_folder:
     if problem.is_some() {
         holder = holder.pr(8.0);
     }
+    if !state.still.get() {
+        // Typing a search also changes the rows, and those must not slide around.
+        let arriving = state.search.content_revision() == line().content_revision();
+        let slide = Curve::tween(0.24, Easing::EASE_OUT);
+        holder = holder
+            .key("pin-holder")
+            .transition(Transition::asymmetric(Transition::offset(-theme::NAME_WIDTH, 0.0), Transition::opacity()))
+            .transition_motion(slide, slide)
+            .enter_delay(order.min(LAST_STAGGERED) as f32 * 0.03);
+        if arriving {
+            holder = holder.enter_in_instant();
+        }
+    }
     left = left.child(holder.child(pin));
     if in_folder {
         left = left.child(coil(height, 2).absolute(24.0, 0.0));
@@ -409,7 +450,11 @@ fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, in_folder:
                 ),
             );
     }
-    split(left, right).role("listitem")
+    let row = split(left, right).role("listitem");
+    if !in_folder {
+        return row.h(height);
+    }
+    takes_entries(row.animated_height(height, STRETCH).clip_y(), session.shelf(entry))
 }
 
 pub fn open_entry(state: &State, session: &Session, id: Id, entry: &Entry, cx: &mut Cx<State>) -> El {
