@@ -17,7 +17,7 @@ fn id(n: u8) -> Id {
 }
 
 fn entry(name: &str, folder: Option<Id>, content: Content) -> Item {
-    Item::Entry(Entry { name: name.into(), folder, created: 1, updated: 1_790_000_000, content, ignored: false })
+    Item::Entry(Entry { name: name.into(), folder, created: 1, updated: 1_790_000_000, content, ignored: false, history: Vec::new() })
 }
 
 fn password(name: &str, folder: Option<Id>, username: &str, password: &str) -> Item {

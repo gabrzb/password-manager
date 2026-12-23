@@ -11,13 +11,14 @@ use super::editor::Editor;
 use super::format;
 use super::state::{Page, Screen, State, fresh_id};
 use crate::core::import::{self, Plan};
-use crate::core::model::{Id, Item, Kind};
+use crate::core::model::{Entry, Id, Item, Kind};
 use crate::core::vault::restore::restore;
 
 const LARGEST_CSV: u64 = 64 * 1024 * 1024;
 
 pub enum Dialog {
     DeleteEntry(Id),
+    History(Id),
     NewFolder(Kind),
     RenameFolder(Id, Kind),
     DeleteFolder(Id, Kind),
@@ -73,6 +74,7 @@ impl State {
                     self.tell("Registro excluído");
                 }
             }
+            Dialog::History(id) => self.clear_history(id),
             Dialog::NewFolder(kind) | Dialog::RenameFolder(_, kind) => self.save_folder(dialog, kind),
             Dialog::DeleteFolder(id, _) => self.delete_folder(id),
             Dialog::Import(plan) => {
@@ -86,6 +88,14 @@ impl State {
             Dialog::Restore(backup) => self.restore(backup),
             Dialog::DeleteVault => self.delete_vault(),
             Dialog::MoveTo(_) => {}
+        }
+    }
+
+    fn clear_history(&mut self, id: Id) {
+        let Some(entry) = self.session.as_ref().and_then(|session| session.entry(&id)) else { return };
+        let entry = Entry { history: Vec::new(), ..entry.clone() };
+        if self.apply(vec![(id, Item::Entry(entry))], &[]) {
+            self.tell("Senhas antigas apagadas");
         }
     }
 

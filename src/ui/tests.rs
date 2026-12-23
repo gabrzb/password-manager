@@ -733,3 +733,35 @@ fn lists_follow_the_chosen_order() {
     assert_eq!(first(Order::Name), "Academia Vértice");
     assert_eq!(first(Order::Recent), "Correios");
 }
+
+#[test]
+fn changing_a_password_keeps_the_old_one_until_it_is_cleared() {
+    let mut app = App::open(demo::items());
+    let id = [3; 16];
+    let history = |app: &App| -> Vec<String> {
+        let entry = app.state().session.as_ref().unwrap().entry(&id).unwrap();
+        entry.history.iter().map(|old| old.password.to_string()).collect()
+    };
+    for secret in ["primeira-nova", "segunda-nova"] {
+        app.rt.update(move |s, tx| {
+            s.edit_entry(id, tx);
+            s.editor.secret = TextEdit::new(secret).secure();
+            s.save_editor(tx);
+        });
+    }
+    app.rt.update(move |s, tx| {
+        s.edit_entry(id, tx);
+        s.editor.name = TextEdit::new("Banco");
+        s.save_editor(tx);
+    });
+    assert_eq!(history(&app), ["primeira-nova", "tR7#kQ2v-Lx9dK4p"]);
+    let on_disk = Vault::open(&app.state().path, PASSWORD).unwrap().items().unwrap();
+    assert!(on_disk.iter().any(|(n, item)| *n == id && matches!(item, Item::Entry(entry) if entry.history.len() == 2)));
+
+    app.rt.update(|s, tx| s.go(Screen::Page(Page::Kind(Kind::Password)), tx));
+    app.rt.update(move |s, _| s.session.as_mut().unwrap().open_entry(id, false));
+    app.frame();
+    app.click("opened-history");
+    app.click("dialog-confirm");
+    assert!(history(&app).is_empty());
+}
