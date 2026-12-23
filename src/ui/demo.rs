@@ -126,6 +126,12 @@ pub static SCENES: &[(&str, fn(&mut State))] = &[
         s.session.as_mut().unwrap().selected = Some([id(1), id(5)].into());
         s.ask(super::dialog::Dialog::MoveTo(Kind::Password));
     }),
+    ("vaults", |s| {
+        for path in ["/home/marina/Trabalho.lacre", "/home/marina/Documentos/Casa Aroeira.lacre"] {
+            s.settings.remember(std::path::Path::new(path));
+        }
+        s.show(Screen::Vaults);
+    }),
     ("empty", |s| {
         fill(s, &TempDir::new(), Vec::new());
         s.show(Screen::Page(Page::All));
