@@ -6,7 +6,7 @@ use rune::{Color, Cx, El, Icon, ScrollSpec, Shape, Tx, canvas, col, el, icon, ro
 use super::{actions, backdrop, bar, empty, note, opened};
 use crate::core::model::{Content, Entry, Id, Kind};
 use crate::ui::components::{
-    Piece, Side, Tone, button, closed_secret, coil, icon_button, open_secret, search_field, split,
+    Side, Tone, button, closed_secret, coil, icon_button, open_secret, search_field, split,
 };
 use crate::ui::dialog::Dialog;
 use crate::ui::state::{Session, State};
@@ -23,7 +23,7 @@ struct Dragged(Id);
 
 enum Row {
     Folder { id: Option<Id>, name: String, count: usize },
-    Entry { id: Id, piece: Option<Piece> },
+    Entry { id: Id, in_folder: bool },
     Squeezed { id: Option<Id>, entries: Vec<bool> },
     Gap(usize),
 }
@@ -102,7 +102,7 @@ pub fn view(state: &State, session: &Session, kind: Option<Kind>, cx: &mut Cx<St
     };
     let rows = match kind {
         Some(kind) if state.search.text.is_empty() => by_folder(session, kind, &entries),
-        _ => entries.iter().map(|(id, _)| Row::Entry { id: **id, piece: None }).collect(),
+        _ => entries.iter().map(|(id, _)| Row::Entry { id: **id, in_folder: false }).collect(),
     };
     page.child(backdrop(list(rows)))
 }
@@ -165,7 +165,7 @@ fn by_folder(session: &Session, kind: Kind, entries: &[(&Id, &Entry)]) -> Vec<Ro
     let mut folders: Vec<(Option<Id>, String)> =
         session.folders(kind).map(|(id, name)| (Some(*id), name.to_string())).collect();
     if folders.is_empty() {
-        return entries.iter().map(|(id, _)| Row::Entry { id: **id, piece: None }).collect();
+        return entries.iter().map(|(id, _)| Row::Entry { id: **id, in_folder: false }).collect();
     }
     folders.sort_by_cached_key(|(_, name)| format::fold(name));
     let known: HashSet<Id> = folders.iter().filter_map(|(id, _)| *id).collect();
@@ -183,11 +183,7 @@ fn by_folder(session: &Session, kind: Kind, entries: &[(&Id, &Entry)]) -> Vec<Ro
             let warned = inside.iter().map(|id| session.problems.contains_key(id)).collect();
             rows.push(Row::Squeezed { id, entries: warned });
         } else {
-            let last = inside.len().saturating_sub(1);
-            rows.extend(inside.into_iter().enumerate().map(|(i, id)| Row::Entry {
-                id,
-                piece: Some(if i == last { Piece::Last } else { Piece::Middle }),
-            }));
+            rows.extend(inside.into_iter().map(|id| Row::Entry { id, in_folder: true }));
         }
         rows.push(Row::Gap(index));
     }
@@ -218,8 +214,8 @@ fn list(rows: Vec<Row>) -> El {
                 let Some(session) = &state.session else { return el() };
                 match &rows[i] {
                     Row::Folder { id, name, count } => folder(session, *id, name, *count),
-                    Row::Entry { id, piece } => match session.entry(id) {
-                        Some(entry) => entry_row(state, session, *id, entry, *piece),
+                    Row::Entry { id, in_folder } => match session.entry(id) {
+                        Some(entry) => entry_row(state, session, *id, entry, *in_folder),
                         None => el(),
                     },
                     Row::Squeezed { entries, .. } => squeezed(entries),
@@ -263,7 +259,7 @@ fn folder(session: &Session, id: Option<Id>, name: &str, count: usize) -> El {
         .child(text(name).font(TITLE).color(theme::text_on_identity()).truncate().a11y_hidden())
         .child(text(count.to_string()).font(BODY).color(muted).grow(1.0).a11y_hidden())
         .child(text(if closed { "Abrir" } else { "Fechar" }).font(BODY).color(muted).a11y_hidden());
-    let mut name_row = row().h(HEADER).pl(24.0).pr(8.0).gap(8.0).center_y().child(coil(HEADER, 3, Piece::First)).child(header);
+    let mut name_row = row().h(HEADER).pl(24.0).pr(8.0).gap(8.0).center_y().child(coil(HEADER, 2)).child(header);
     if let Some(id) = id
         && let Some(kind) = session.items.iter().find_map(|(known, item)| match item {
             crate::core::model::Item::Folder { kind, .. } if *known == id => Some(*kind),
@@ -307,15 +303,15 @@ fn squeezed(entries: &[bool]) -> El {
     }
     el().h(height + 4.0)
         .child(canvas(shape).size(theme::NAME_WIDTH + 256.0, height).absolute(0.0, 0.0))
-        .child(coil(height + 4.0, shown.max(1), Piece::Last).absolute(24.0, 0.0))
+        .child(coil(height + 4.0, (shown / 2).max(1)).absolute(24.0, 0.0))
 }
 
-fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, piece: Option<Piece>) -> El {
+fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, in_folder: bool) -> El {
     let kind = entry.content.kind();
     let problem = session.problems.get(&id);
     let is_open = session.open == Some(id);
     let selected = session.selected.as_ref().map(|all| all.contains(&id));
-    let height = if piece.is_some() { FOLDER_ROW } else { ROW };
+    let height = if in_folder { FOLDER_ROW } else { ROW };
     let ink = theme::text_on_secret();
     let left_glyph = match selected {
         Some(true) => &icons::CHECK_CIRCLE,
@@ -336,7 +332,7 @@ fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, piece: Opt
         .h(theme::CONTROL_HEIGHT)
         .grow(1.0)
         .min_w(0.0)
-        .pl(if piece.is_some() { 36.0 } else { 16.0 })
+        .pl(if in_folder { 36.0 } else { 16.0 })
         .pr(16.0)
         .gap(12.0)
         .center_y()
@@ -376,13 +372,13 @@ fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, piece: Opt
         pin = pin.role("checkbox").checked(on);
     }
     let mut left = el().w(theme::NAME_WIDTH).h(height);
-    let mut holder = row().w_full().h_full().center_y().pl(if piece.is_some() { 32.0 } else { 24.0 });
+    let mut holder = row().w_full().h_full().center_y().pl(if in_folder { 32.0 } else { 24.0 });
     if problem.is_some() {
         holder = holder.pr(8.0);
     }
     left = left.child(holder.child(pin));
-    if let Some(piece) = piece {
-        left = left.child(coil(height, 1, piece).absolute(24.0, 0.0));
+    if in_folder {
+        left = left.child(coil(height, 2).absolute(24.0, 0.0));
     }
 
     let mut right = row().h(height).pr(24.0).gap(12.0).center_y();
