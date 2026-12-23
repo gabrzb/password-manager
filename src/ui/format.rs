@@ -66,6 +66,7 @@ pub fn problem(problem: Problem) -> String {
         Problem::Short(length) => format!("Curta, {}", count(length, "caractere", "caracteres")),
         Problem::Repeated => "Repetida".into(),
         Problem::Weak => "Fraca".into(),
+        Problem::Old => "Mais de 1 ano sem troca".into(),
     }
 }
 

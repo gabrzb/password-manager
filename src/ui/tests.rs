@@ -707,6 +707,36 @@ fn a_vault_opens_on_the_chosen_page() {
 }
 
 #[test]
+fn an_old_password_warns_until_it_changes_or_the_warning_is_off() {
+    let mut items = demo::items();
+    for (id, item) in &mut items {
+        if let (Item::Entry(entry), [3, ..]) = (item, id) {
+            entry.password_set = Some(1_700_000_000);
+        }
+    }
+    let mut app = App::open(items);
+    let warned = |app: &App| app.state().session.as_ref().unwrap().problems.contains_key(&[3; 16]);
+    assert!(warned(&app));
+    app.click("page-Segurança");
+    app.click("warn-old");
+    assert!(!warned(&app));
+    assert!(!Settings::load(&app.dir.0.join("settings.json")).warn_old_passwords);
+    app.click("warn-old");
+    assert!(warned(&app));
+
+    let mut edit = |change: fn(&mut State)| {
+        app.rt.update(move |s, tx| {
+            s.edit_entry([3; 16], tx);
+            change(s);
+            s.save_editor(tx);
+        });
+        warned(&app)
+    };
+    assert!(edit(|s| s.editor.name = TextEdit::new("Banco")), "a new name does not renew the password");
+    assert!(!edit(|s| s.editor.secret = TextEdit::new("fJ4+tiE9r-Lz7hKz").secure()));
+}
+
+#[test]
 fn an_entry_dropped_on_a_row_joins_its_folder() {
     let mut app = App::open(demo::items());
     app.rt.update(|s, tx| s.go(Screen::Page(Page::Kind(Kind::Password)), tx));

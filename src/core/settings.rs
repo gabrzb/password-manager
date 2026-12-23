@@ -47,6 +47,7 @@ pub struct Settings {
     pub lock_after_minutes: Option<u32>,
     pub clear_copy_after_seconds: Option<u64>,
     pub hide_shown_after_seconds: Option<u64>,
+    pub warn_old_passwords: bool,
     pub order: Order,
     pub start: Start,
     /// Where the last session ended, kept only for `Start::LastPage`.
@@ -92,6 +93,7 @@ impl Default for Settings {
             lock_after_minutes: Some(5),
             clear_copy_after_seconds: Some(30),
             hide_shown_after_seconds: Some(30),
+            warn_old_passwords: true,
             order: Order::Name,
             start: Start::Home,
             last_page: Page::Home,

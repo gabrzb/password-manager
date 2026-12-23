@@ -2,7 +2,7 @@ use rune::{Cx, El, ScrollSpec, Tx, col, row};
 
 use super::{actions, backdrop, bar, empty, entries, gap, opened, setting};
 use crate::core::model::{Content, Entry, Id, Item, Kind};
-use crate::ui::components::{Side, Tone, button, closed_secret, name_side, search_field, segmented, split};
+use crate::ui::components::{Side, Tone, button, closed_secret, name_side, search_field, segmented, split, switch};
 use crate::ui::dialog::Dialog;
 use crate::ui::{format, icons};
 use crate::ui::state::{Session, State};
@@ -20,7 +20,7 @@ pub fn view(state: &State, session: &Session, _: &mut Cx<State>) -> El {
     let mut list = col().key("list").w_full().h_full().scroll(ScrollSpec::default());
     if found.is_empty() {
         let hint = if state.search.text.is_empty() {
-            "Nenhuma senha curta, fraca ou repetida. A conta é feita aqui, sem mandar nada para fora."
+            "Nenhuma senha com aviso. A conta é feita aqui, sem mandar nada para fora."
         } else {
             "Nenhum aviso combina com a busca."
         };
@@ -35,6 +35,16 @@ pub fn view(state: &State, session: &Session, _: &mut Cx<State>) -> El {
     let settings = &state.settings;
     list = list
         .child(gap())
+        .child(setting(
+            "Avisar senhas com mais de 1 ano",
+            switch(Side::Secret, "warn-old", "Avisar senhas com mais de 1 ano", settings.warn_old_passwords, |s, _| {
+                s.settings.warn_old_passwords ^= true;
+                if let Some(session) = &mut s.session {
+                    session.rate(s.settings.warn_old_passwords);
+                }
+                s.save_settings();
+            }),
+        ))
         .child(setting(
             "Senha do cofre",
             button(Tone::QuietOnSecret, "change-password", None, "Trocar")
@@ -117,14 +127,14 @@ fn warning(session: &Session, id: Id, entry: &Entry) -> El {
         .center_y()
         .child(closed_secret(length.min(8), true))
         .child(text(reason(session, id, entry)).font(theme::TITLE).color(theme::text_on_secret()).wrap().grow(1.0));
-    let updated = jiff::Timestamp::from_second(entry.updated).map_or(String::new(), |at| {
+    let since = jiff::Timestamp::from_second(entry.password_since()).map_or(String::new(), |at| {
         let when = format::day_and_time(at, jiff::Timestamp::now(), &jiff::tz::TimeZone::system());
-        format!("Alterada: {when}")
+        format!("Senha desde: {when}")
     });
     opened(
         &entry.name,
         theme::pin_misaligned(),
-        [&format::detail(entry), &updated],
+        [&format::detail(entry), &since],
         None,
         secret,
         actions([

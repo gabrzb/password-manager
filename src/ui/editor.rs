@@ -117,15 +117,15 @@ impl Editor {
     fn entry(&self, now: i64) -> Entry {
         let content = self.content();
         let original = self.original.as_ref();
+        let kept = original.filter(|entry| entry.content.password() == content.password());
         Entry {
             name: self.name.text.trim().into(),
             folder: self.folder,
             created: original.map_or(now, |entry| entry.created),
             updated: now,
             // A dismissed warning belongs to the old password.
-            ignored: original.is_some_and(|entry| {
-                entry.ignored && entry.content.password() == content.password()
-            }),
+            ignored: kept.is_some_and(|entry| entry.ignored),
+            password_set: Some(kept.map_or(now, Entry::password_since)),
             history: original.map_or(Vec::new(), |entry| entry.history_after(&content, now)),
             deleted: None,
             content,

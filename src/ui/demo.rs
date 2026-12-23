@@ -17,7 +17,9 @@ fn id(n: u8) -> Id {
 }
 
 fn entry(name: &str, folder: Option<Id>, content: Content) -> Item {
-    Item::Entry(Entry { name: name.into(), folder, created: 1, updated: 1_790_000_000, content, ignored: false, history: Vec::new(), deleted: None })
+    // Always recent, so the demo never drifts into the old password warning.
+    let password_set = Some(jiff::Timestamp::now().as_second());
+    Item::Entry(Entry { name: name.into(), folder, created: 1, updated: 1_790_000_000, content, ignored: false, history: Vec::new(), deleted: None, password_set })
 }
 
 fn password(name: &str, folder: Option<Id>, username: &str, password: &str) -> Item {
@@ -128,6 +130,14 @@ pub static SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("nobackup", |s| open(s, Page::Backup)),
     ("security", |s| open(s, Page::Security)),
+    ("old-password", |s| {
+        open_on_disk(s);
+        let mut entry = s.session.as_ref().unwrap().entry(&id(3)).unwrap().clone();
+        entry.password_set = Some(1_700_000_000);
+        s.apply(vec![(id(3), Item::Entry(entry))], &[]);
+        s.show(Screen::Page(Page::Security));
+        s.session.as_mut().unwrap().open_entry(id(3), false);
+    }),
     ("preferences", |s| open(s, Page::Preferences)),
     ("dialog", |s| {
         open(s, Page::All);

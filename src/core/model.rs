@@ -41,6 +41,9 @@ pub struct Entry {
     /// When it went to the trash, in Unix seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deleted: Option<i64>,
+    /// When the current password was set; entries from before this field have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password_set: Option<i64>,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -51,6 +54,11 @@ pub struct OldPassword {
 }
 
 impl Entry {
+    /// Never earlier than the truth: the last edit is the latest the password can have changed.
+    pub fn password_since(&self) -> i64 {
+        self.password_set.unwrap_or(self.updated)
+    }
+
     /// Days until the trash drops this entry; zero when it is due, none when it is not there.
     pub fn days_left(&self, now: i64) -> Option<i64> {
         let left = self.deleted? + TRASH_DAYS * DAY - now;
@@ -141,6 +149,7 @@ mod tests {
             ignored: false,
             history: Vec::new(),
             deleted: None,
+            password_set: None,
         })
     }
 
