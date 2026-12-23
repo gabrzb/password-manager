@@ -32,7 +32,7 @@ fn write(
 }
 
 impl State {
-    fn known(&self) -> KnownVault {
+    pub fn known(&self) -> KnownVault {
         self.settings.known(&self.path).cloned().unwrap_or_default()
     }
 
@@ -54,6 +54,12 @@ impl State {
         if let Some(session) = &mut self.session {
             session.next_backup_check = Timestamp::now();
         }
+    }
+
+    pub fn change_backup_hour(&mut self, by: i32) {
+        let known = self.settings.remember(&self.path);
+        known.backup_hour = (i32::from(known.backup_hour) + by).rem_euclid(24) as i8;
+        self.save_settings();
     }
 
     /// Picking a folder never turns the automatic backup on by itself.
@@ -171,6 +177,7 @@ impl State {
 
     pub fn back_up_when_due(&mut self, now: Timestamp) -> bool {
         let automatic = self.automatic_backup();
+        let hour = self.known().backup_hour;
         let Some(session) = &mut self.session else { return false };
         if now < session.next_backup_check || session.backing_up {
             return false;
@@ -184,7 +191,7 @@ impl State {
             return false;
         };
         let last = backups.iter().map(|backup| backup.taken).max();
-        let due = is_due(last, &now.to_zoned_datetime(TimeZone::system())).unwrap_or(false);
+        let due = is_due(last, &now.to_zoned_datetime(TimeZone::system()), hour).unwrap_or(false);
         if due {
             self.back_up(true);
         }

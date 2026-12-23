@@ -60,13 +60,21 @@ pub struct Settings {
     pub show_real_length: bool,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct KnownVault {
     pub path: PathBuf,
     pub backup_folder: Option<PathBuf>,
     /// Off until the user turns it on.
     pub automatic_backup: bool,
+    /// Local time, 0 to 23.
+    pub backup_hour: i8,
+}
+
+impl Default for KnownVault {
+    fn default() -> Self {
+        KnownVault { path: PathBuf::new(), backup_folder: None, automatic_backup: false, backup_hour: 9 }
+    }
 }
 
 impl Default for Settings {
@@ -163,6 +171,7 @@ mod tests {
         let settings = Settings::load(&path);
         assert_eq!(settings.lock_after_minutes, Some(5));
         assert!(!settings.vaults[0].automatic_backup);
+        assert_eq!(settings.vaults[0].backup_hour, 9);
 
         fs::write(&path, "{").unwrap();
         assert_eq!(Settings::load(&path), Settings::default());

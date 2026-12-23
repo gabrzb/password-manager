@@ -4,7 +4,7 @@ use rune::{El, ScrollSpec, Tx, col, el, icon, row, text};
 
 use super::{actions, backdrop, bar, empty, gap, opened, setting};
 use crate::core::vault::backup::{Backup, State as Copy};
-use crate::ui::components::{Side, Tone, button, closed_secret, disabled, filling_secret, name_side, search_field, split, switch};
+use crate::ui::components::{Side, Tone, button, closed_secret, disabled, filling_secret, name_side, search_field, split, stepper, switch};
 use crate::ui::dialog::Dialog;
 use crate::ui::state::{BACKUP_CELLS, Session, State};
 use crate::ui::theme::{self, BODY};
@@ -44,14 +44,16 @@ pub fn view(state: &State, session: &Session) -> El {
     );
     let make = if session.backing_up { disabled(make) } else { make.on_press(|s: &mut State| s.back_up(false)) };
     let automatic = state.automatic_backup();
-    let routine = if automatic { "Todo dia às 09:00 e ao fechar o cofre" } else { "Só quando você mandar" };
+    let hour = format!("{:02}:00", state.known().backup_hour);
+    let routine =
+        if automatic { format!("Todo dia às {hour} e ao fechar o cofre") } else { "Só quando você mandar".into() };
     let change = button(Tone::QuietOnSecret, "change", None, "Trocar destino")
         .on_press(|s: &mut State, tx: &mut Tx| s.choose_backup_folder(false, tx));
     let place = format::short_path(&folder);
     let summary = opened(
         latest.as_deref().unwrap_or("Nenhum"),
         theme::pin_setting(),
-        [&place, routine],
+        [&place, &routine],
         None,
         filling_secret(session.backup_run, session.backup_shown, BACKUP_CELLS),
         actions([
@@ -62,14 +64,19 @@ pub fn view(state: &State, session: &Session) -> El {
         ]),
     );
     let mut list = col().key("list").role("list").w_full().h_full().scroll(ScrollSpec::default());
-    list = list
-        .child(setting(
-            "Backup automático",
-            switch(Side::Secret, "automatic", "Backup automático", automatic, move |s, tx| {
-                s.set_automatic_backup(!automatic, tx);
-            }),
-        ))
-        .child(gap());
+    list = list.child(setting(
+        "Backup automático",
+        switch(Side::Secret, "automatic", "Backup automático", automatic, move |s, tx| {
+            s.set_automatic_backup(!automatic, tx);
+        }),
+    ));
+    if automatic {
+        list = list.child(setting(
+            "Horário do backup",
+            stepper(Side::Secret, "backup-hour", "Horário do backup", &hour, |s, by| s.change_backup_hour(by)),
+        ));
+    }
+    list = list.child(gap());
     for (backup, when) in &backups {
         list = list.child(copy_row(backup, when));
     }
