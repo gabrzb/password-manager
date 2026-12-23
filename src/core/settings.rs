@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::model::Kind;
 use super::vault::partial::PartialFile;
+use super::vault::retention::Keep;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum Order {
@@ -69,11 +70,18 @@ pub struct KnownVault {
     pub automatic_backup: bool,
     /// Local time, 0 to 23.
     pub backup_hour: i8,
+    pub backup_keep: Keep,
 }
 
 impl Default for KnownVault {
     fn default() -> Self {
-        KnownVault { path: PathBuf::new(), backup_folder: None, automatic_backup: false, backup_hour: 9 }
+        KnownVault {
+            path: PathBuf::new(),
+            backup_folder: None,
+            automatic_backup: false,
+            backup_hour: 9,
+            backup_keep: Keep::Year,
+        }
     }
 }
 

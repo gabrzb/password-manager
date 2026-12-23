@@ -7,6 +7,7 @@ use jiff::tz::TimeZone;
 use jiff::Timestamp;
 
 use super::partial::PartialFile;
+use super::retention::Keep;
 use super::{Error, Meta, Vault, check_integrity, connect_read_only, read_items, read_items_with, retention};
 use crate::core::model::Item;
 
@@ -97,11 +98,11 @@ impl Vault {
     }
 
     /// Corrupt backups are never deleted and never count as a kept copy.
-    pub fn prune_backups(&self, folder: &Path, now: Timestamp, zone: &TimeZone) -> Result<(), Error> {
+    pub fn prune_backups(&self, folder: &Path, now: Timestamp, zone: &TimeZone, keep: Keep) -> Result<(), Error> {
         let mut backups = self.backups(folder)?;
         backups.retain(|b| b.state != State::Corrupt);
         let taken: Vec<_> = backups.iter().map(|b| b.taken).collect();
-        let expired = retention::expired(&taken, now, zone);
+        let expired = retention::expired(&taken, now, zone, keep);
         for backup in backups.iter().filter(|b| expired.contains(&b.taken)) {
             fs::remove_file(&backup.path)?;
         }
@@ -202,7 +203,7 @@ mod tests {
         let foreign = other.back_up(&dir.0, at(1)).unwrap();
         let corrupt = mine.back_up(&dir.0, at(3 * hour)).unwrap();
         fs::write(&corrupt, "junk").unwrap();
-        mine.prune_backups(&dir.0, at(100 * 24 * hour), &TimeZone::UTC).unwrap();
+        mine.prune_backups(&dir.0, at(100 * 24 * hour), &TimeZone::UTC, Keep::Year).unwrap();
         let left: Vec<_> = mine.backups(&dir.0).unwrap().into_iter().map(|b| b.taken).collect();
         assert_eq!(left, [at(3 * hour), at(2 * hour)]);
         assert!(foreign.exists() && corrupt.exists() && dir.vault().exists());

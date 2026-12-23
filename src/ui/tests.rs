@@ -11,6 +11,7 @@ use crate::core::model::{Content, Item, Kind};
 use crate::core::settings::{Order, Settings, Start};
 use crate::core::testing::{LIGHT, OTHER, PASSWORD, TempDir};
 use crate::core::vault::Vault;
+use crate::core::vault::retention::Keep;
 
 struct App {
     rt: Runtime<State>,
@@ -241,7 +242,9 @@ fn backup_only_runs_on_its_own_after_the_user_turns_it_on() {
     assert!(saved.vaults[0].automatic_backup);
     app.settle();
     app.click("backup-hour-less");
-    assert_eq!(Settings::load(&app.dir.0.join("settings.json")).vaults[0].backup_hour, 8);
+    app.click("backup-keep-1 mês");
+    let saved = Settings::load(&app.dir.0.join("settings.json"));
+    assert_eq!((saved.vaults[0].backup_hour, saved.vaults[0].backup_keep), (8, Keep::Month));
     app.settle();
     let before = count(&folder);
     std::thread::sleep(Duration::from_millis(1100));

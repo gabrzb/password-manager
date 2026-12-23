@@ -4,7 +4,8 @@ use rune::{El, ScrollSpec, Tx, col, el, icon, row, text};
 
 use super::{actions, backdrop, bar, empty, gap, opened, setting};
 use crate::core::vault::backup::{Backup, State as Copy};
-use crate::ui::components::{Side, Tone, button, closed_secret, disabled, filling_secret, name_side, search_field, split, stepper, switch};
+use crate::core::vault::retention::Keep;
+use crate::ui::components::{Side, Tone, button, closed_secret, disabled, filling_secret, name_side, search_field, segmented, split, stepper, switch};
 use crate::ui::dialog::Dialog;
 use crate::ui::state::{BACKUP_CELLS, Session, State};
 use crate::ui::theme::{self, BODY};
@@ -71,10 +72,24 @@ pub fn view(state: &State, session: &Session) -> El {
         }),
     ));
     if automatic {
-        list = list.child(setting(
-            "Horário do backup",
-            stepper(Side::Secret, "backup-hour", "Horário do backup", &hour, |s, by| s.change_backup_hour(by)),
-        ));
+        list = list
+            .child(setting(
+                "Horário do backup",
+                stepper(Side::Secret, "backup-hour", "Horário do backup", &hour, |s, by| s.change_backup_hour(by)),
+            ))
+            .child(setting(
+                "Guardar cópias por",
+                segmented(
+                    "backup-keep",
+                    "Guardar cópias por",
+                    &[(Keep::Week, "1 semana"), (Keep::Month, "1 mês"), (Keep::Year, "1 ano"), (Keep::Forever, "Sempre")],
+                    state.known().backup_keep,
+                    |s, keep| {
+                        s.settings.remember(&s.path).backup_keep = keep;
+                        s.save_settings();
+                    },
+                ),
+            ));
     }
     list = list.child(gap());
     for (backup, when) in &backups {
