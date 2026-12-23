@@ -1,7 +1,7 @@
-use rune::{Cx, El, ScrollSpec, Tx, col, el, row, text};
+use rune::{Cursor, Cx, Drag, El, Phase, ScrollSpec, Tx, col, el, row, text};
 
 use crate::core::model::Kind;
-use crate::ui::components::{Side, Tone, button, cut_key, icon_button, stepper, switch};
+use crate::ui::components::{Side, Tone, button, cut_key, icon_button, key_cell, key_tip, stepper, switch};
 use crate::ui::state::{Session, State};
 use crate::ui::theme::{self, BODY, DISPLAY, TITLE};
 use crate::ui::{format, icons};
@@ -21,7 +21,25 @@ pub fn view(session: &Session, cx: &mut Cx<State>) -> El {
             }))
             .child(text(label).font(BODY).color(theme::text_on_identity()).a11y_hidden())
     };
-    let cell = ((width - 48.0) / session.generated.chars().count().max(1) as f32).min(32.0);
+    let length = session.generated.chars().count();
+    let cell = key_cell(width, length);
+    let tip = el()
+        .key("key-tip")
+        .absolute(key_tip(width, length) - 16.0, 0.0)
+        .size(48.0, 150.0)
+        .cursor(Cursor::Grab)
+        .help("Arraste para mudar o tamanho")
+        .a11y_hidden()
+        .on_drag(move |s: &mut State, drag: &mut Drag, _| {
+            let Some(session) = &mut s.session else { return };
+            if drag.phase == Phase::Down {
+                drag.data = session.options.length as f32;
+                session.trimming = false;
+            } else if drag.phase == Phase::Move {
+                let pitch = key_cell(width, drag.data as usize);
+                s.trim((drag.data + drag.dx / pitch).round() as usize);
+            }
+        });
     let mut letters = row().key("letters").pl(24.0).a11y_hidden();
     for c in session.generated.chars() {
         letters = letters.child(
@@ -42,7 +60,7 @@ pub fn view(session: &Session, cx: &mut Cx<State>) -> El {
                 .pb(24.0)
                 .gap(24.0)
                 .fill(theme::surface_identity())
-                .child(cut_key(width, 150.0, &session.generated))
+                .child(el().w(width).h(150.0).child(cut_key(width, 150.0, &session.generated)).child(tip))
                 .child(
                     row()
                         .key("options")

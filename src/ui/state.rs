@@ -1,8 +1,9 @@
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
 use rune::{TextEdit, Tx};
@@ -69,6 +70,10 @@ pub struct State {
     pub jobs: Jobs,
     /// Zoom of the last frame: Rune reports the window size already divided by it.
     pub zoom: Cell<f32>,
+    /// Whether the last frame asked for reduced motion.
+    pub still: Cell<bool>,
+    /// An unlocked vault waiting for the lock to finish turning.
+    pub opening: Option<(Session, Instant)>,
 }
 
 /// Inputs shared by the screens and dialogs outside the entry editor.
@@ -79,6 +84,8 @@ pub struct Form {
     pub repeat: TextEdit,
 }
 
+pub const BACKUP_CELLS: usize = 16;
+
 pub struct Session {
     pub vault: Arc<Mutex<Vault>>,
     pub items: Vec<(Id, Item)>,
@@ -88,6 +95,9 @@ pub struct Session {
     pub shown: bool,
     pub hovered_line: Option<usize>,
     pub collapsed: HashSet<Option<Id>>,
+    /// A folder just opened: its rows are drawn flat once, then grow.
+    pub stretched: Option<Option<Id>>,
+    pub drawn_flat: Cell<bool>,
     pub selected: Option<HashSet<Id>>,
     pub used: Vec<(Id, Timestamp)>,
     pub options: Options,
@@ -95,6 +105,12 @@ pub struct Session {
     pub previous: Vec<(Zeroizing<String>, Timestamp)>,
     pub backups: Option<Vec<Backup>>,
     pub backing_up: bool,
+    /// Counts backups, so each one draws a fresh pin.
+    pub backup_run: usize,
+    pub backup_shown: usize,
+    pub backup_cells: Arc<AtomicUsize>,
+    /// The key tip is being dragged and already changed the password once.
+    pub trimming: bool,
     pub changed: bool,
     pub next_backup_check: Timestamp,
 }
@@ -142,6 +158,8 @@ impl Default for State {
             start_on_login: false,
             jobs: Jobs::default(),
             zoom: Cell::new(1.0),
+            still: Cell::new(false),
+            opening: None,
         }
     }
 }
@@ -173,6 +191,7 @@ impl State {
 
     pub fn show(&mut self, screen: Screen) {
         self.busy = false;
+        self.opening = None;
         self.screen = screen;
         self.form = Form::default();
         self.dialog = None;
@@ -182,6 +201,7 @@ impl State {
         if let Some(session) = &mut self.session {
             session.close_entry();
             session.selected = None;
+            session.stretched = None;
         }
     }
 
@@ -245,6 +265,20 @@ impl State {
         }
     }
 
+    /// Cuts the key at `length`; the whole drag leaves a single password in the history.
+    pub fn trim(&mut self, length: usize) {
+        let Some(session) = &mut self.session else { return };
+        let length = length.clamp(generator::MIN_LENGTH, generator::MAX_LENGTH);
+        if length == session.options.length {
+            return;
+        }
+        session.options.length = length;
+        if std::mem::replace(&mut session.trimming, true) {
+            session.generated.clear();
+        }
+        self.generate();
+    }
+
     pub fn generate(&mut self) {
         let Some(session) = &mut self.session else { return };
         match generator::generate(&session.options) {
@@ -274,6 +308,8 @@ impl Session {
             shown: false,
             hovered_line: None,
             collapsed: HashSet::new(),
+            stretched: None,
+            drawn_flat: Cell::new(false),
             selected: None,
             used: Vec::new(),
             options,
@@ -281,6 +317,10 @@ impl Session {
             previous: Vec::new(),
             backups: None,
             backing_up: false,
+            backup_run: 0,
+            backup_shown: BACKUP_CELLS,
+            backup_cells: Arc::default(),
+            trimming: false,
             changed: false,
             next_backup_check: Timestamp::UNIX_EPOCH,
         })
@@ -315,6 +355,25 @@ impl Session {
     pub fn close_entry(&mut self) {
         self.open = None;
         self.shown = false;
+    }
+
+    /// True when the folder just opened may start growing.
+    pub fn stretch(&mut self, tx: &mut Tx) -> bool {
+        if self.stretched.is_none() {
+            return false;
+        }
+        if !self.drawn_flat.take() {
+            tx.wake_after(Duration::from_millis(1));
+            return false;
+        }
+        self.stretched = None;
+        tx.animated();
+        true
+    }
+
+    /// The folder an entry shows under; an unknown one counts as none.
+    pub fn shelf(&self, entry: &Entry) -> Option<Id> {
+        entry.folder.filter(|folder| self.items.iter().any(|(id, item)| id == folder && matches!(item, Item::Folder { .. })))
     }
 
     pub fn open_entry(&mut self, id: Id, shown: bool) {
