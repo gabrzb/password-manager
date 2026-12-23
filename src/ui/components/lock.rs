@@ -211,7 +211,7 @@ pub fn lock_row(width: f32, height: f32, pins: &[Pin]) -> El {
     // The outline grows by this much when its corners are rounded.
     let round = blade * 0.08;
     let (top, bottom) = (key_top + round, key_top + blade - round);
-    let mut edge = vec![[MARGIN, top + blade * 0.4], [start - pitch * 0.1, top]];
+    let mut edge = vec![[MARGIN, top + blade * 0.4], [start - (pitch * 0.1).min(blade * 0.2), top]];
     for (k, cut) in cuts.iter().enumerate() {
         let center = start + (k as f32 + 0.5) * pitch;
         notch(&mut edge, center, top, pin / 2.0 + round + pitch * 0.06, *cut);
