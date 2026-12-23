@@ -17,7 +17,7 @@ fn id(n: u8) -> Id {
 }
 
 fn entry(name: &str, folder: Option<Id>, content: Content) -> Item {
-    Item::Entry(Entry { name: name.into(), folder, created: 1, updated: 1_790_000_000, content, ignored: false, history: Vec::new() })
+    Item::Entry(Entry { name: name.into(), folder, created: 1, updated: 1_790_000_000, content, ignored: false, history: Vec::new(), deleted: None })
 }
 
 fn password(name: &str, folder: Option<Id>, username: &str, password: &str) -> Item {
@@ -169,6 +169,22 @@ pub static SCENES: &[(&str, fn(&mut State))] = &[
     ("empty-notes", |s| open_empty(s, Page::Kind(Kind::Note))),
     ("empty-wifi", |s| open_empty(s, Page::Kind(Kind::Wifi))),
     ("empty-security", |s| open_empty(s, Page::Security)),
+    ("trash", |s| {
+        open_on_disk(s);
+        for n in [2, 7, 8] {
+            s.trash_entry(id(n));
+        }
+        s.show(Screen::Page(Page::Trash));
+    }),
+    ("empty-trash", |s| open_empty(s, Page::Trash)),
+    ("history", |s| {
+        open_with_history(s);
+        s.session.as_mut().unwrap().open_entry(id(3), false);
+    }),
+    ("history-open", |s| {
+        open_with_history(s);
+        s.ask(super::dialog::Dialog::History(id(3)));
+    }),
     ("empty-search", |s| {
         open(s, Page::All);
         s.search = super::state::line();
@@ -192,4 +208,16 @@ fn open(state: &mut State, page: Page) {
 fn open_empty(state: &mut State, page: Page) {
     fill(state, &TempDir::new(), Vec::new());
     state.show(Screen::Page(page));
+}
+
+#[cfg(feature = "inspect")]
+fn open_with_history(state: &mut State) {
+    use crate::core::model::OldPassword;
+    open_on_disk(state);
+    let mut entry = state.session.as_ref().unwrap().entry(&id(3)).unwrap().clone();
+    for until in [1_781_000_000, 1_750_000_000] {
+        entry.history.push(OldPassword { password: Zeroizing::new("antiga".into()), until });
+    }
+    state.apply(vec![(id(3), Item::Entry(entry))], &[]);
+    state.show(Screen::Page(Page::Kind(Kind::Password)));
 }

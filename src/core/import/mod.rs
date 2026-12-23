@@ -58,7 +58,9 @@ pub fn plan(parsed: Parsed, existing: &[(Id, Item)]) -> Result<Plan, crypto::Err
         .collect();
     let mut known: HashMap<String, Vec<Entry>> = HashMap::new();
     for (_, item) in existing {
-        if let Item::Entry(entry) = item {
+        if let Item::Entry(entry) = item
+            && entry.deleted.is_none()
+        {
             known.entry(identity(entry)).or_default().push(entry.clone());
         }
     }

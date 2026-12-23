@@ -20,7 +20,7 @@ use rune::{
 };
 
 use components::{icon_button, sidebar};
-use screens::{backup, create, dialogs, editor as editor_screen, entries, generator, home, login, preferences, security, vaults};
+use screens::{backup, create, dialogs, editor as editor_screen, entries, generator, home, login, preferences, security, trash, vaults};
 use state::{Page, Screen, State};
 use theme::BODY;
 
@@ -135,6 +135,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
                         Page::Generator => generator::view(session, cx),
                         Page::Backup => backup::view(state, session),
                         Page::Security => security::view(state, session, cx),
+                        Page::Trash => trash::view(session),
                         Page::Preferences => preferences::view(state),
                     }
                 };

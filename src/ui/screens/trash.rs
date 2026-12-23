@@ -1,0 +1,69 @@
+use jiff::Timestamp;
+use rune::{El, ScrollSpec, col, el, icon, row, text};
+
+use super::entries::{glyph, pin_color};
+use super::{backdrop, bar, empty};
+use crate::core::model::{Entry, Id, TRASH_DAYS};
+use crate::ui::components::{Tone, button, icon_button, name_side, split};
+use crate::ui::dialog::Dialog;
+use crate::ui::state::{Session, State};
+use crate::ui::theme::{self, BODY, TITLE};
+use crate::ui::{format, icons};
+
+pub fn view(session: &Session) -> El {
+    let trash = session.trash();
+    let title = text("Lixeira").font(TITLE).color(theme::text_on_identity());
+    if trash.is_empty() {
+        let hint = format!("O que você excluir fica aqui por {TRASH_DAYS} dias.");
+        let nothing = empty(&icons::TRASH, theme::pin_setting(), "Lixeira vazia", &hint, []);
+        return col().h_full().child(bar(title, [])).child(backdrop(nothing));
+    }
+    let clear = button(Tone::QuietOnSecret, "empty-trash", Some(&icons::TRASH), "Esvaziar lixeira")
+        .on_press(|s: &mut State| s.ask(Dialog::EmptyTrash));
+    let now = Timestamp::now().as_second();
+    let mut list = col().key("list").role("list").w_full().h_full().scroll(ScrollSpec::default());
+    for (id, entry) in trash {
+        list = list.child(deleted_row(id, entry, entry.days_left(now).unwrap_or(0)));
+    }
+    col().h_full().child(bar(title, [clear])).child(backdrop(list))
+}
+
+fn deleted_row(id: Id, entry: &Entry, days: i64) -> El {
+    let (ink, name) = (theme::text_on_secret(), &entry.name);
+    let detail = text(format::detail(entry)).font(BODY).color(ink.alpha(0.78));
+    let pin = row()
+        .h(theme::CONTROL_HEIGHT)
+        .px(16.0)
+        .gap(12.0)
+        .center_y()
+        .corners([theme::RADIUS_PIN, 0.0, 0.0, theme::RADIUS_PIN])
+        .fill(pin_color(entry.content.kind()))
+        .child(icon(glyph(entry.content.kind()), 18.0).color(ink))
+        .child(text(name.clone()).font(BODY).color(ink).truncate().max_w(220.0))
+        .child(detail.grow(1.0).align(rune::Align::End).truncate());
+    let left = match days {
+        0 | 1 => "Some em menos de 1 dia".to_string(),
+        _ => format!("Some em {days} dias"),
+    };
+    let round = theme::RADIUS_PIN;
+    let right = row()
+        .h(48.0)
+        .pr(24.0)
+        .gap(12.0)
+        .center_y()
+        .child(el().w(120.0).h(theme::CONTROL_HEIGHT).corners([0.0, round, round, 0.0]).fill(theme::pin_secret()))
+        .child(text(left).font(BODY).color(ink))
+        .child(el().grow(1.0))
+        .child(
+            button(Tone::QuietOnSecret, "restore", None, "Restaurar")
+                .label(format!("Restaurar {name}"))
+                .on_press(move |s: &mut State| s.restore_entry(id)),
+        )
+        .child(
+            icon_button("purge", &icons::TRASH, &format!("Excluir {name} de vez"), theme::text_on_secret_muted())
+                .on_press(move |s: &mut State| s.ask(Dialog::Purge(id))),
+        );
+    split(name_side().h(48.0).pl(24.0).justify_center().child(pin), right)
+        .key(format!("deleted-{}", format::hex(&id)))
+        .role("listitem")
+}

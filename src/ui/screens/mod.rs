@@ -9,6 +9,7 @@ pub mod login;
 pub mod note;
 pub mod preferences;
 pub mod security;
+pub mod trash;
 pub mod vaults;
 
 use rune::{Color, El, Icon, col, el, icon, row, text};

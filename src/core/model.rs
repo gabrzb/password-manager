@@ -5,6 +5,9 @@ use zeroize::Zeroizing;
 
 const BLOCK: usize = 256;
 const KEPT_OLD: usize = 10;
+/// How long the trash keeps an entry.
+pub const TRASH_DAYS: i64 = 30;
+const DAY: i64 = 24 * 60 * 60;
 
 pub type Id = [u8; 16];
 
@@ -35,6 +38,9 @@ pub struct Entry {
     /// Passwords this entry had before, newest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub history: Vec<OldPassword>,
+    /// When it went to the trash, in Unix seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deleted: Option<i64>,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -45,6 +51,13 @@ pub struct OldPassword {
 }
 
 impl Entry {
+    /// Days until the trash drops this entry; zero when it is due, none when it is not there.
+    pub fn days_left(&self, now: i64) -> Option<i64> {
+        let left = self.deleted? + TRASH_DAYS * DAY - now;
+        // A clock set back must not promise more than the rule.
+        Some((left.max(0) as u64).div_ceil(DAY as u64).min(TRASH_DAYS as u64) as i64)
+    }
+
     /// The history after this entry's password gives way to `new`.
     pub fn history_after(&self, new: &Content, now: i64) -> Vec<OldPassword> {
         let mut history = self.history.clone();
@@ -127,7 +140,18 @@ mod tests {
             content: Content::Note { text: Zeroizing::new(text.into()) },
             ignored: false,
             history: Vec::new(),
+            deleted: None,
         })
+    }
+
+    #[test]
+    fn the_trash_counts_down_whole_days() {
+        let Item::Entry(entry) = note("x") else { unreachable!() };
+        assert_eq!(entry.days_left(0), None);
+        let entry = Entry { deleted: Some(1000), ..entry };
+        for (now, left) in [(0, 30), (1000, 30), (1001, 30), (1000 + DAY, 29), (1000 + 30 * DAY - 1, 1), (1000 + 30 * DAY, 0), (i64::MAX / 2, 0)] {
+            assert_eq!(entry.days_left(now), Some(left), "{now}");
+        }
     }
 
     #[test]

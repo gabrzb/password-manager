@@ -12,7 +12,7 @@ pub fn sidebar(state: &State, session: &Session, current: Page) -> El {
     };
     let muted = theme::text_on_identity_muted();
     let kinds = |kind| Some(session.total(kind));
-    let warnings = session.problems.len();
+    let (warnings, deleted) = (session.problems.len(), session.trash().len());
     col()
         .key("sidebar")
         .role("navigation")
@@ -42,6 +42,7 @@ pub fn sidebar(state: &State, session: &Session, current: Page) -> El {
         .child(item(Page::Generator, &icons::DICE_FIVE, muted, "Gerador", None))
         .child(item(Page::Backup, &icons::ARCHIVE, muted, "Backup", None))
         .child(item(Page::Security, &icons::SHIELD, muted, "Segurança", (warnings > 0).then_some(warnings)))
+        .child(item(Page::Trash, &icons::TRASH, muted, "Lixeira", (deleted > 0).then_some(deleted)))
         .child(item(Page::Preferences, &icons::SLIDERS_HORIZONTAL, muted, "Preferências", None))
         .child(el().key("space").grow(1.0))
         .child(
@@ -90,7 +91,7 @@ fn entry(page: Page, current: bool, glyph: &'static Icon, color: Color, label: &
             None => label.into(),
         })
         .focusable(true)
-        .h(theme::CONTROL_HEIGHT)
+        .h(36.0)
         .px(12.0)
         .gap(12.0)
         .center_y()
