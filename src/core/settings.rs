@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::model::Kind;
 use super::vault::partial::PartialFile;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -12,6 +13,28 @@ pub enum Order {
     Name,
     /// Most recently changed first.
     Recent,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum Page {
+    #[default]
+    Home,
+    All,
+    Kind(Kind),
+    Generator,
+    Backup,
+    Security,
+    Trash,
+    Preferences,
+}
+
+/// The page shown when a vault opens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum Start {
+    #[default]
+    Home,
+    Passwords,
+    LastPage,
 }
 
 /// Plain text on disk: never put a secret here.
@@ -24,6 +47,9 @@ pub struct Settings {
     pub clear_copy_after_seconds: Option<u64>,
     pub hide_shown_after_seconds: Option<u64>,
     pub order: Order,
+    pub start: Start,
+    /// Where the last session ended, kept only for `Start::LastPage`.
+    pub last_page: Page,
     pub text_size: u32,
     pub reduce_motion: bool,
     pub password_length: usize,
@@ -51,6 +77,8 @@ impl Default for Settings {
             clear_copy_after_seconds: Some(30),
             hide_shown_after_seconds: Some(30),
             order: Order::Name,
+            start: Start::Home,
+            last_page: Page::Home,
             text_size: 14,
             reduce_motion: false,
             password_length: 18,

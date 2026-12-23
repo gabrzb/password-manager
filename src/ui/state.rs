@@ -16,7 +16,8 @@ use crate::core::crypto;
 use crate::core::generator::{self, Options};
 use crate::core::health::{self, Problem, Strength};
 use crate::core::model::{Content, Entry, Id, Item, Kind};
-use crate::core::settings::Settings;
+pub use crate::core::settings::Page;
+use crate::core::settings::{Settings, Start};
 use crate::core::vault::backup::Backup;
 use crate::core::vault::{Error, Vault};
 
@@ -32,17 +33,6 @@ pub enum Screen {
     Page(Page),
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Page {
-    Home,
-    All,
-    Kind(Kind),
-    Generator,
-    Backup,
-    Security,
-    Trash,
-    Preferences,
-}
 
 pub struct Notice {
     pub text: String,
@@ -219,9 +209,26 @@ impl State {
         self.session = Some(session);
         self.failures = 0;
         self.last_activity = Timestamp::now();
-        self.show(Screen::Page(Page::Home));
+        let page = match self.settings.start {
+            Start::Home => Page::Home,
+            Start::Passwords => Page::Kind(Kind::Password),
+            Start::LastPage => self.settings.last_page,
+        };
+        self.show(Screen::Page(page));
+        if page == Page::Generator {
+            self.generate();
+        }
         self.refresh_backups();
         self.drop_expired();
+    }
+
+    pub fn remember_page(&mut self) {
+        if let (Start::LastPage, Screen::Page(page)) = (self.settings.start, self.screen)
+            && page != self.settings.last_page
+        {
+            self.settings.last_page = page;
+            self.save_settings();
+        }
     }
 
     /// Writes to disk first; memory only changes when the vault accepted it.

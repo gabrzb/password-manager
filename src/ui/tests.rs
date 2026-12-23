@@ -8,7 +8,7 @@ use zeroize::Zeroizing;
 use super::state::{Page, Screen, State};
 use super::{demo, screens, spec, view};
 use crate::core::model::{Content, Item, Kind};
-use crate::core::settings::{Order, Settings};
+use crate::core::settings::{Order, Settings, Start};
 use crate::core::testing::{LIGHT, OTHER, PASSWORD, TempDir};
 use crate::core::vault::Vault;
 
@@ -676,6 +676,28 @@ fn skipping_lookalikes_is_kept_and_reaches_the_generator() {
     app.click("new-lookalikes");
     assert!(Settings::load(&app.dir.0.join("settings.json")).password_skip_lookalikes);
     assert!(app.state().session.as_ref().unwrap().options.skip_lookalikes);
+}
+
+#[test]
+fn a_vault_opens_on_the_chosen_page() {
+    let mut app = App::open(demo::items());
+    let mut reopen_from = |start, page| {
+        app.rt.update(move |s, tx| {
+            s.settings.start = start;
+            s.go(Screen::Page(page), tx);
+            s.lock(tx);
+        });
+        app.frame();
+        app.type_into("password", PASSWORD);
+        app.press(Key::Enter);
+        app.settle();
+        let made = app.state().session.as_ref().unwrap().generated.chars().count();
+        (app.state().screen, Settings::load(&app.dir.0.join("settings.json")).last_page, made)
+    };
+    assert_eq!(reopen_from(Start::Home, Page::Security), (Screen::Page(Page::Home), Page::Home, 0));
+    let passwords = Page::Kind(Kind::Password);
+    assert_eq!(reopen_from(Start::Passwords, Page::Security), (Screen::Page(passwords), Page::Home, 0));
+    assert_eq!(reopen_from(Start::LastPage, Page::Generator), (Screen::Page(Page::Generator), Page::Generator, 18));
 }
 
 #[test]
