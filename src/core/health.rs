@@ -8,6 +8,7 @@ const OLD: i64 = 365 * 24 * 60 * 60;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Problem {
+    Common,
     Short(usize),
     Repeated,
     Weak,
@@ -15,10 +16,27 @@ pub enum Problem {
 }
 
 /// Slow part of the check, cached per entry: strength does not depend on the other entries.
-pub type Strength = HashMap<Id, bool>;
+pub type Strength = HashMap<Id, Grade>;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Grade {
+    Common,
+    Weak,
+    Strong,
+}
+
+fn grade(password: &str) -> Grade {
+    if crypto::is_strong(password) {
+        Grade::Strong
+    } else if crypto::is_common(password) {
+        Grade::Common
+    } else {
+        Grade::Weak
+    }
+}
 
 pub fn strength(items: &[(Id, Item)]) -> Strength {
-    items.iter().filter_map(|(id, item)| Some((*id, crypto::is_strong(password(item)?.1)))).collect()
+    items.iter().filter_map(|(id, item)| Some((*id, grade(password(item)?.1)))).collect()
 }
 
 /// `now` in Unix seconds dates the passwords; without it their age is ignored.
@@ -34,11 +52,14 @@ pub fn problems(items: &[(Id, Item)], strength: &Strength, now: Option<i64>) -> 
         .filter_map(|(id, item)| {
             let (entry, password) = password(item)?;
             let length = password.chars().count();
-            let problem = if length < SHORT {
+            let grade = strength.get(id);
+            let problem = if grade == Some(&Grade::Common) {
+                Problem::Common
+            } else if length < SHORT {
                 Problem::Short(length)
             } else if uses[password] > 1 {
                 Problem::Repeated
-            } else if strength.get(id) == Some(&false) {
+            } else if grade == Some(&Grade::Weak) {
                 Problem::Weak
             } else if now.is_some_and(|now| now - entry.password_since() > OLD) {
                 Problem::Old
@@ -66,16 +87,17 @@ mod tests {
     use crate::core::testing::login;
 
     #[test]
-    fn finds_short_repeated_and_weak_passwords() {
-        let passwords = ["abc123", "tR7#mQ2v-Lx9dK4p", "tR7#mQ2v-Lx9dK4p", "password123", "fJ4+tiE9r-Lz7hKs", ""];
+    fn finds_short_repeated_weak_and_common_passwords() {
+        let passwords = ["xk4Zq", "tR7#mQ2v-Lx9dK4p", "tR7#mQ2v-Lx9dK4p", "marina2024", "fJ4+tiE9r-Lz7hKs", "", "abc123"];
         let mut items: Vec<_> =
             passwords.iter().zip(0..).map(|(password, i)| ([i; 16], login("x", password))).collect();
         let found = problems(&items, &strength(&items), None);
-        assert_eq!(found.get(&[0; 16]), Some(&Problem::Short(6)));
+        assert_eq!(found.get(&[0; 16]), Some(&Problem::Short(5)));
         assert_eq!(found.get(&[1; 16]), Some(&Problem::Repeated));
         assert_eq!(found.get(&[2; 16]), Some(&Problem::Repeated));
         assert_eq!(found.get(&[3; 16]), Some(&Problem::Weak));
-        assert_eq!(found.len(), 4);
+        assert_eq!(found.get(&[6; 16]), Some(&Problem::Common));
+        assert_eq!(found.len(), 5);
 
         let Item::Entry(entry) = &mut items[0].1 else { unreachable!() };
         entry.ignored = true;

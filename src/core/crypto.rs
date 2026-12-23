@@ -126,6 +126,14 @@ pub fn is_strong(password: &str) -> bool {
     zxcvbn::zxcvbn(password, &[]).score() >= zxcvbn::Score::Three
 }
 
+/// Whether the password is on the list of leaked favourites that zxcvbn carries.
+pub fn is_common(password: &str) -> bool {
+    use zxcvbn::feedback::Warning::*;
+    let rated = zxcvbn::zxcvbn(password, &[]);
+    let warning = rated.feedback().and_then(|feedback| feedback.warning());
+    matches!(warning, Some(ThisIsATop10Password | ThisIsATop100Password | ThisIsACommonPassword))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -197,5 +205,11 @@ mod tests {
             assert!(!is_strong(weak), "{weak}");
         }
         assert!(is_strong("tamanduá-lilás-gosta-de-pão"));
+        for common in ["123456", "password123", "iloveyou", "flamengo"] {
+            assert!(is_common(common), "{common}");
+        }
+        for uncommon in ["", "xk4Zq", "marina2024", "tamanduá-lilás-gosta-de-pão"] {
+            assert!(!is_common(uncommon), "{uncommon}");
+        }
     }
 }
