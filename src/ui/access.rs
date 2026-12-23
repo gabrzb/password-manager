@@ -8,7 +8,7 @@ use zeroize::Zeroizing;
 use super::editor::Editor;
 use super::state::{Form, Screen, Session, State, fresh_id};
 use crate::core::crypto;
-use crate::core::model::Item;
+use crate::core::model::{Item, Kind};
 use crate::core::vault::{Error, Vault};
 
 /// How long the lock takes to turn before the vault shows.
@@ -183,6 +183,25 @@ impl State {
         Some(self.last_activity + SignedDuration::from_mins(minutes.into()))
     }
 
+    /// Covers a password left on screen. Notes stay, since reading them takes longer.
+    fn hide_when_due(&mut self, now: Timestamp, tx: &mut Tx) -> bool {
+        let (Some(session), Some(seconds)) = (&mut self.session, self.settings.hide_shown_after_seconds) else {
+            return false;
+        };
+        let note = session.open.and_then(|id| session.entry(&id)).is_none_or(|entry| entry.content.kind() == Kind::Note);
+        if !session.shown || note {
+            return false;
+        }
+        let due = session.shown_at + SignedDuration::from_secs(seconds as i64);
+        if now < due {
+            tx.wake_at_unix(due.as_millisecond() + 1);
+            return false;
+        }
+        session.shown = false;
+        tx.animated();
+        true
+    }
+
     /// Wall clock on purpose: time asleep counts as idle.
     pub fn tick(&mut self, tx: &mut Tx) -> bool {
         let now = Timestamp::now();
@@ -207,6 +226,7 @@ impl State {
                 self.tell("Cofre bloqueado por falta de uso");
                 return true;
             }
+            changed |= self.hide_when_due(now, tx);
             changed |= self.back_up_when_due(now);
             let next = self.session.as_ref().map_or(now, |session| session.next_backup_check);
             let next = next.max(now + SignedDuration::from_secs(1));

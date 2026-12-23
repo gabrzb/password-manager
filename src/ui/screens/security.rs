@@ -69,6 +69,19 @@ pub fn view(state: &State, session: &Session, _: &mut Cx<State>) -> El {
                     s.save_settings();
                 },
             ),
+        ))
+        .child(setting(
+            "Esconder senha mostrada",
+            segmented(
+                "hide-shown",
+                "Esconder senha mostrada",
+                &[(Some(15), "15 s"), (Some(30), "30 s"), (None, "Nunca")],
+                settings.hide_shown_after_seconds,
+                |s, seconds| {
+                    s.settings.hide_shown_after_seconds = seconds;
+                    s.save_settings();
+                },
+            ),
         ));
     page.child(backdrop(list))
 }

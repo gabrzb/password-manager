@@ -452,7 +452,8 @@ fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, order: usi
             )
             .child(
                 icon_button("show", &icons::EYE, &format!("Mostrar {name}"), theme::text_on_secret_muted()).on_press(
-                    move |s: &mut State| {
+                    move |s: &mut State, tx: &mut Tx| {
+                        tx.request_poll();
                         if let Some(session) = &mut s.session {
                             session.open_entry(id, true);
                         }
@@ -514,7 +515,8 @@ pub fn open_entry(state: &State, session: &Session, id: Id, entry: &Entry, cx: &
 
 pub fn show_button(id: Id, shown: bool, label: &str) -> El {
     button(Tone::QuietOnSecret, "opened-show", Some(if shown { &icons::EYE_SLASH } else { &icons::EYE }), label)
-        .on_press(move |s: &mut State| {
+        .on_press(move |s: &mut State, tx: &mut Tx| {
+            tx.request_poll();
             if let Some(session) = &mut s.session {
                 session.open_entry(id, !shown);
             }
