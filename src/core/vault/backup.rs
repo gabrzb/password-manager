@@ -7,7 +7,7 @@ use jiff::tz::TimeZone;
 use jiff::Timestamp;
 
 use super::partial::PartialFile;
-use super::{Error, Meta, Vault, check_integrity, connect_read_only, read_items, retention};
+use super::{Error, Meta, Vault, check_integrity, connect_read_only, read_items, read_items_with, retention};
 use crate::core::model::Item;
 
 const STAMP: &str = "%Y%m%dT%H%M%SZ";
@@ -30,6 +30,16 @@ pub enum State {
 impl Vault {
     /// The copy only gets its final name after being reopened and fully decrypted.
     pub fn back_up(&self, folder: &Path, now: Timestamp) -> Result<PathBuf, Error> {
+        self.back_up_with(folder, now, |_, _| {})
+    }
+
+    /// `progress` receives the items of the copy checked so far and their total.
+    pub fn back_up_with(
+        &self,
+        folder: &Path,
+        now: Timestamp,
+        progress: impl Fn(usize, usize),
+    ) -> Result<PathBuf, Error> {
         self.fingerprint.check(&self.path)?;
         let target = folder.join(file_name(&self.path, now, ""));
         if target.exists() {
@@ -41,8 +51,9 @@ impl Vault {
 
         let copy = connect_read_only(partial.path())?;
         check_integrity(&copy)?;
+        let items = self.items()?;
         let matches = Meta::read(&copy)? == Meta::read(&self.connection)?
-            && read_items(&copy, &self.key)? == self.items()?;
+            && read_items_with(&copy, &self.key, |done| progress(done, items.len()))? == items;
         if !matches {
             return Err(Error::BadCopy);
         }
