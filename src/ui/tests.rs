@@ -1,0 +1,406 @@
+use std::fs;
+use std::time::{Duration, Instant};
+
+use jiff::{SignedDuration, Timestamp};
+use rune::{Env, Key, KeyEvent, Mods, Runtime, TextEdit};
+use zeroize::Zeroizing;
+
+use super::state::{Page, Screen, State};
+use super::{demo, spec, view};
+use crate::core::model::{Content, Item, Kind};
+use crate::core::settings::Settings;
+use crate::core::testing::{LIGHT, OTHER, PASSWORD, TempDir};
+use crate::core::vault::Vault;
+
+struct App {
+    rt: Runtime<State>,
+    dir: TempDir,
+    clock: f64,
+}
+
+impl App {
+    fn new() -> Self {
+        let dir = TempDir::new();
+        let state = State { settings_path: Some(dir.0.join("settings.json")), ..State::default() };
+        let mut app = App { rt: Runtime::new(state, view, (1280.0, 760.0), Env::new(true, 1.0)), dir, clock: 0.0 };
+        app.frame();
+        app
+    }
+
+    fn open(items: Vec<(crate::core::model::Id, Item)>) -> Self {
+        let mut app = App::new();
+        let App { rt, dir, .. } = &mut app;
+        rt.update(|s, _| demo::fill(s, dir, items));
+        app.settle();
+        app
+    }
+
+    fn state(&self) -> &State {
+        &self.rt.state
+    }
+
+    fn frame(&mut self) {
+        for _ in 0..3 {
+            self.clock += 1.0;
+            self.rt.frame(self.clock);
+        }
+    }
+
+    /// Runs `poll` until every background job has answered.
+    fn settle(&mut self) {
+        let start = Instant::now();
+        let poll = spec().poll.unwrap();
+        loop {
+            self.rt.update(move |s, tx| {
+                poll(s, 0.0, tx);
+            });
+            self.frame();
+            if self.state().jobs.running == 0 {
+                return;
+            }
+            assert!(start.elapsed() < Duration::from_secs(30), "a job never finished");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn click(&mut self, key: &str) {
+        let (x, y) = self.rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+        self.rt.pointer_down(x, y);
+        self.rt.pointer_up(x, y);
+        self.frame();
+    }
+
+    fn press(&mut self, key: Key) {
+        self.rt.key(KeyEvent { key, mods: Mods::default() });
+        self.frame();
+    }
+
+    fn type_into(&mut self, key: &str, text: &str) {
+        self.click(key);
+        self.press(Key::Text(text.into()));
+    }
+
+    fn notice(&self) -> &str {
+        self.state().notice.as_ref().map_or("", |notice| &notice.text)
+    }
+}
+
+#[test]
+fn every_page_draws_with_an_empty_and_a_full_vault() {
+    for items in [Vec::new(), demo::items()] {
+        let mut app = App::open(items);
+        for page in [
+            Page::Home,
+            Page::All,
+            Page::Kind(Kind::Password),
+            Page::Kind(Kind::Note),
+            Page::Kind(Kind::Wifi),
+            Page::Generator,
+            Page::Backup,
+            Page::Security,
+            Page::Preferences,
+        ] {
+            app.rt.update(move |s, tx| s.go(Screen::Page(page), tx));
+            app.frame();
+            assert_eq!(app.state().screen, Screen::Page(page));
+            assert!(app.rt.find("sidebar").is_some());
+        }
+    }
+}
+
+#[test]
+fn unlocks_by_typing_and_forgets_everything_on_lock() {
+    let mut app = App::open(demo::items());
+    app.click("lock");
+    assert_eq!(app.state().screen, Screen::Login);
+    assert!(app.state().session.is_none());
+
+    app.type_into("password", OTHER);
+    app.press(Key::Enter);
+    app.settle();
+    assert!(app.state().session.is_none() && app.state().login_failed);
+    assert!(app.state().form.password.text.is_empty());
+
+    app.type_into("password", PASSWORD);
+    app.press(Key::Enter);
+    app.settle();
+    assert_eq!(app.state().screen, Screen::Page(Page::Home));
+    assert_eq!(app.state().session.as_ref().unwrap().total(None), 9);
+}
+
+#[test]
+fn repeated_mistakes_make_the_user_wait() {
+    let mut app = App::open(Vec::new());
+    app.click("lock");
+    for _ in 0..3 {
+        app.type_into("password", OTHER);
+        app.press(Key::Enter);
+        app.settle();
+    }
+    assert!(app.state().seconds_to_retry() > 0);
+    app.type_into("password", PASSWORD);
+    app.press(Key::Enter);
+    assert_eq!(app.state().jobs.running, 0, "no attempt may start during the wait");
+}
+
+#[test]
+fn creates_edits_and_deletes_an_entry_with_the_interface() {
+    let mut app = App::open(Vec::new());
+    app.rt.update(|s, tx| s.go(Screen::Page(Page::Kind(Kind::Password)), tx));
+    app.frame();
+    app.click("new");
+    app.click("save");
+    assert_eq!(app.notice(), "Dê um nome ao registro");
+    app.type_into("name", "Gmail");
+    app.type_into("secret", "tR7#kQ2v-Lx9dK4p");
+    app.type_into("notes", "um");
+    app.press(Key::Enter);
+    app.press(Key::Text("dois".into()));
+    app.click("save");
+    let path = app.state().path.clone();
+    let session = app.state().session.as_ref().unwrap();
+    let (id, entry) = session.entries().next().unwrap();
+    let id = *id;
+    assert_eq!(entry.name, "Gmail");
+    assert!(matches!(&entry.content, Content::Password { password, notes, .. }
+        if password.as_str() == "tR7#kQ2v-Lx9dK4p" && notes.as_str() == "um\ndois"));
+
+    app.click("opened-edit");
+    app.click("editor-generate");
+    app.click("save");
+    let on_disk = Vault::open(&path, PASSWORD).unwrap().items().unwrap();
+    assert_eq!(on_disk.len(), 1);
+    let Item::Entry(entry) = &on_disk[0].1 else { panic!() };
+    assert!(matches!(&entry.content, Content::Password { password, .. } if password.len() == 18));
+
+    app.rt.update(move |s, _| s.session.as_mut().unwrap().open_entry(id, false));
+    app.frame();
+    app.click("opened-delete");
+    app.click("dialog-confirm");
+    assert!(Vault::open(&path, PASSWORD).unwrap().items().unwrap().is_empty());
+}
+
+#[test]
+fn unsaved_work_is_not_dropped_without_asking() {
+    let mut app = App::open(demo::items());
+    app.click("new");
+    app.type_into("name", "Rascunho");
+    app.click("page-Backup");
+    assert!(app.state().editor.active && app.state().dialog.is_some());
+    app.press(Key::Escape);
+    assert!(app.state().editor.active && app.state().dialog.is_none());
+    app.click("page-Backup");
+    app.click("dialog-confirm");
+    assert_eq!(app.state().screen, Screen::Page(Page::Backup));
+}
+
+#[test]
+fn backup_only_runs_on_its_own_after_the_user_turns_it_on() {
+    let mut app = App::open(demo::items());
+    let folder = app.dir.0.join("backups");
+    fs::create_dir(&folder).unwrap();
+    let count = |folder: &std::path::Path| fs::read_dir(folder).unwrap().count();
+
+    // A chosen folder alone changes nothing: not on schedule, not on lock, not on quit.
+    let chosen = folder.clone();
+    app.rt.update(move |s, _| {
+        s.settings.remember(&s.path.clone()).backup_folder = Some(chosen);
+        s.session.as_mut().unwrap().changed = true;
+        s.refresh_backups();
+    });
+    app.settle();
+    app.settle();
+    app.rt.update(|s, tx| assert!(s.request_quit(tx)));
+    app.settle();
+    assert_eq!(count(&folder), 0);
+
+    // The button works without the switch.
+    app.rt.update(|s, _| s.quitting = false);
+    app.type_into("password", PASSWORD);
+    app.press(Key::Enter);
+    app.settle();
+    app.rt.update(|s, tx| s.go(Screen::Page(Page::Backup), tx));
+    app.settle();
+    app.click("backup");
+    app.settle();
+    assert_eq!(count(&folder), 1);
+
+    // Turned on, a change is backed up when the vault closes.
+    app.click("automatic");
+    assert!(app.state().automatic_backup());
+    let saved = Settings::load(&app.dir.0.join("settings.json"));
+    assert!(saved.vaults[0].automatic_backup);
+    app.settle();
+    let before = count(&folder);
+    std::thread::sleep(Duration::from_millis(1100));
+    app.rt.update(|s, tx| {
+        s.session.as_mut().unwrap().changed = true;
+        assert!(!s.request_quit(tx), "quitting waits for the backup");
+    });
+    app.settle();
+    assert_eq!(count(&folder), before + 1);
+}
+
+#[test]
+fn a_failed_backup_is_reported_and_does_not_trap_the_user() {
+    let mut app = App::open(demo::items());
+    let missing = app.dir.0.join("unplugged");
+    app.rt.update(move |s, tx| {
+        let known = s.settings.remember(&s.path.clone());
+        known.backup_folder = Some(missing);
+        known.automatic_backup = true;
+        s.session.as_mut().unwrap().changed = true;
+        assert!(!s.request_quit(tx));
+    });
+    app.settle();
+    assert!(app.notice().contains("não foi gravado"), "{}", app.notice());
+    app.rt.update(|s, tx| assert!(s.request_quit(tx)));
+}
+
+#[test]
+fn locks_after_the_idle_time() {
+    let mut app = App::open(demo::items());
+    app.rt.update(|s, _| s.last_activity = Timestamp::now() - SignedDuration::from_mins(4));
+    app.settle();
+    assert!(app.state().session.is_some());
+    app.rt.update(|s, _| s.last_activity = Timestamp::now() - SignedDuration::from_mins(5));
+    app.settle();
+    assert!(app.state().session.is_none());
+}
+
+#[test]
+fn imports_a_csv_after_showing_the_numbers() {
+    let mut app = App::open(demo::items());
+    let csv = app.dir.0.join("chrome.csv");
+    fs::write(&csv, "name,url,username,password,note\nNovo,https://novo.example,ana,Zk4!uT8p-Wm3xQ,\n").unwrap();
+    app.rt.update(move |s, _| s.read_csv(csv));
+    app.settle();
+    assert_eq!(app.state().session.as_ref().unwrap().total(None), 9);
+    app.click("dialog-confirm");
+    assert_eq!(app.state().session.as_ref().unwrap().total(None), 10);
+    assert!(app.notice().contains("apague o arquivo"));
+}
+
+#[test]
+fn deleting_a_folder_keeps_its_entries() {
+    let mut app = App::open(demo::items());
+    app.rt.update(|s, _| s.ask(super::dialog::Dialog::DeleteFolder([200; 16], Kind::Password)));
+    app.frame();
+    app.click("dialog-confirm");
+    let session = app.state().session.as_ref().unwrap();
+    assert_eq!(session.total(None), 9);
+    assert!(session.entry(&[1; 16]).unwrap().folder.is_none());
+}
+
+#[test]
+fn changes_the_master_password_and_restores_an_old_backup() {
+    let mut app = App::open(demo::items());
+    let backup = {
+        let session = app.state().session.as_ref().unwrap();
+        session.vault().back_up(&app.dir.0, Timestamp::now()).unwrap()
+    };
+    app.rt.update(|s, _| {
+        s.ask(super::dialog::Dialog::ChangePassword);
+        s.form.password = TextEdit::new(PASSWORD).secure();
+        s.form.new = TextEdit::new(OTHER).secure();
+        s.form.repeat = TextEdit::new(OTHER).secure();
+    });
+    app.frame();
+    app.click("dialog-confirm");
+    app.settle();
+    let path = app.state().path.clone();
+    assert!(Vault::open(&path, OTHER).is_ok() && Vault::open(&path, PASSWORD).is_err());
+
+    app.rt.update(move |s, _| {
+        s.ask(super::dialog::Dialog::Restore(backup));
+        s.form.password = TextEdit::new(PASSWORD).secure();
+    });
+    app.frame();
+    app.click("dialog-confirm");
+    app.settle();
+    assert_eq!(app.state().screen, Screen::Login);
+    assert!(app.notice().contains("O cofre anterior ficou em"), "{}", app.notice());
+    assert!(Vault::open(&path, PASSWORD).is_ok());
+}
+
+#[test]
+fn the_accessibility_tree_never_holds_a_secret() {
+    let mut app = App::open(demo::items());
+    app.rt.update(|s, tx| {
+        s.go(Screen::Page(Page::All), tx);
+        s.session.as_mut().unwrap().open_entry([3; 16], true);
+    });
+    app.frame();
+    let tree = format!("{:?}", app.rt.accessibility_tree());
+    assert!(tree.contains("Banco Inter"));
+    assert!(!tree.contains("tR7#kQ2v"));
+}
+
+#[test]
+fn a_large_vault_only_builds_the_visible_rows() {
+    let items = (0..2000_u32).map(|n| {
+        let mut id = [0; 16];
+        id[..4].copy_from_slice(&n.to_le_bytes());
+        let mut item = crate::core::testing::login(&format!("Site {n}"), "x");
+        if let Item::Entry(entry) = &mut item {
+            entry.content = Content::Note { text: Zeroizing::new("texto".into()) };
+        }
+        (id, item)
+    });
+    let mut app = App::open(items.collect());
+    app.rt.update(|s, tx| s.go(Screen::Page(Page::All), tx));
+    let start = Instant::now();
+    app.frame();
+    assert!(app.rt.elements().len() < 2000, "{}", app.rt.elements().len());
+    assert!(start.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn a_new_vault_needs_a_strong_password_typed_twice() {
+    let mut app = App::new();
+    app.click("create");
+    app.type_into("name", "Casa");
+    app.type_into("new", "123456");
+    app.click("save");
+    assert!(app.notice().starts_with("Senha fraca"));
+    let target = app.dir.0.join("nova");
+    let _ = Vault::create_with(&app.dir.0.join("outro.lacre"), PASSWORD, LIGHT).unwrap();
+    app.rt.update(move |s, _| {
+        s.form.new = TextEdit::new(PASSWORD).secure();
+        s.create_at(target);
+    });
+    app.settle();
+    assert_eq!(app.state().path, app.dir.0.join("nova.lacre"));
+    assert_eq!(app.state().screen, Screen::Page(Page::Home));
+}
+
+#[test]
+fn larger_text_grows_only_as_far_as_the_window_allows() {
+    let dir = TempDir::new();
+    for (size, text, zoom) in [((1100.0, 660.0), 20, 1.0), ((1920.0, 1080.0), 20, 20.0 / 14.0), ((1920.0, 1080.0), 12, 12.0 / 14.0)] {
+        let mut state = State::default();
+        state.settings.text_size = text;
+        demo::fill(&mut state, &dir, demo::items());
+        fs::remove_file(&state.path).unwrap();
+        let mut rt = Runtime::new(state, view, size, Env::new(true, 1.0));
+        for frame in 0..4 {
+            rt.frame(f64::from(frame));
+            assert!((rt.zoom() - zoom).abs() < 0.001, "{size:?} {text}: {} on frame {frame}", rt.zoom());
+        }
+    }
+}
+
+#[test]
+fn the_whole_page_is_reachable_with_the_keyboard() {
+    let mut app = App::open(demo::items());
+    app.rt.update(|s, tx| s.go(Screen::Page(Page::All), tx));
+    app.frame();
+    let mut seen = std::collections::HashSet::new();
+    for _ in 0..80 {
+        app.press(Key::Tab);
+        seen.extend(app.rt.elements().into_iter().filter(|e| e.focused).filter_map(|e| e.key));
+    }
+    for key in ["page-Geral", "page-Backup", "lock", "search", "new", "name-pin", "copy", "show"] {
+        assert!(seen.contains(key), "{key} is not reachable: {seen:?}");
+    }
+}
