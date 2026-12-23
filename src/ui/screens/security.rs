@@ -168,7 +168,7 @@ fn warning(session: &Session, id: Id, entry: &Entry) -> El {
 }
 
 fn warning_row(session: &Session, id: Id, entry: &Entry, current: bool) -> El {
-    let ink = theme::text_on_secret();
+    let ink = theme::text_on_pin();
     let reason = reason(session, id, entry);
     let mut pin = row()
         .key("name-pin")
@@ -203,7 +203,7 @@ fn warning_row(session: &Session, id: Id, entry: &Entry, current: bool) -> El {
             .gap(12.0)
             .center_y()
             .child(closed_secret(16, false))
-            .child(text(reason).font(BODY).color(ink).a11y_hidden()),
+            .child(text(reason).font(BODY).color(theme::text_on_secret()).a11y_hidden()),
     )
     .key(format!("warning-{}", format::hex(&id)))
 }

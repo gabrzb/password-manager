@@ -39,7 +39,7 @@ pub fn view(state: &State) -> El {
                 .child(
                     text("Não existe recuperação de senha. Quem esquecer a senha do cofre perde tudo o que está nele, inclusive nos backups.")
                         .font(BODY)
-                        .color(theme::text_on_secret())
+                        .color(theme::text_on_pin())
                         .wrap(),
                 ),
         )

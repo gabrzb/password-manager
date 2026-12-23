@@ -23,7 +23,7 @@ fn look(tone: Tone) -> Look {
             theme::action_on_identity(),
             theme::action_on_identity_hover(),
             theme::action_on_identity(),
-            theme::text_on_secret(),
+            theme::text_on_action_identity(),
         ),
         Tone::QuietOnIdentity => (
             theme::surface_raised_identity(),
@@ -35,7 +35,7 @@ fn look(tone: Tone) -> Look {
             theme::action_on_secret(),
             theme::action_on_secret_hover(),
             theme::action_on_secret(),
-            theme::text_on_identity(),
+            theme::text_on_action_secret(),
         ),
         Tone::QuietOnSecret => (
             theme::surface_raised_secret(),

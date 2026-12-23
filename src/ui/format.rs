@@ -63,7 +63,7 @@ fn day(day: Date, today: Date) -> String {
 
 pub fn problem(problem: Problem) -> String {
     match problem {
-        Problem::Common => "Entre as mais usadas".into(),
+        Problem::Common => "Muito comum".into(),
         Problem::Short(length) => format!("Curta, {}", count(length, "caractere", "caracteres")),
         Problem::Repeated => "Repetida".into(),
         Problem::Weak => "Fraca".into(),

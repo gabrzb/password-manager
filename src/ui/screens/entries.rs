@@ -45,6 +45,15 @@ pub fn pin_color(kind: Kind) -> Color {
     }
 }
 
+/// The colour of a kind when it draws a thin icon instead of filling a pin.
+pub fn mark_color(kind: Kind) -> Color {
+    match kind {
+        Kind::Password => theme::mark_password(),
+        Kind::Note => theme::mark_note(),
+        Kind::Wifi => theme::mark_wifi(),
+    }
+}
+
 pub fn glyph(kind: Kind) -> &'static Icon {
     match kind {
         Kind::Password => &icons::KEY,
@@ -357,7 +366,7 @@ fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, order: usi
         (_, true) => FOLDER_ROW,
         _ => ROW,
     };
-    let ink = theme::text_on_secret();
+    let ink = theme::text_on_pin();
     let left_glyph = match selected {
         Some(true) => &icons::CHECK_CIRCLE,
         Some(false) => &icons::CIRCLE,
@@ -448,7 +457,7 @@ fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, order: usi
         right = right.child(closed_secret(cells, false));
     }
     if let Some(warning) = warning {
-        right = right.child(text(warning).font(BODY).color(ink).truncate().shrink().a11y_hidden());
+        right = right.child(text(warning).font(BODY).color(theme::text_on_secret()).truncate().shrink().a11y_hidden());
     }
     right = right.child(el().grow(1.0));
     if selected.is_none() {

@@ -23,7 +23,9 @@ use rune::{
 use components::{icon_button, sidebar};
 use screens::{backup, create, dialogs, editor as editor_screen, entries, generator, home, login, preferences, security, trash, vaults};
 use state::{Page, Screen, State};
-use theme::BODY;
+use theme::{BODY, Palette};
+
+use crate::core::settings::Theme;
 
 /// The system kills apps that hold a shutdown for much longer.
 const SHUTDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
@@ -108,6 +110,11 @@ fn shortcut(state: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn view(state: &State, cx: &mut Cx<State>) -> El {
+    theme::paint_with(match (state.settings.theme, cx.system_dark()) {
+        (Theme::Contrast, _) => Palette::Contrast,
+        (Theme::Dark, _) | (Theme::System, true) => Palette::Dark,
+        (Theme::Light, _) | (Theme::System, false) => Palette::Light,
+    });
     // Larger text never shrinks the page below the size its layout needs.
     let (width, height) = cx.window_size();
     let room = state.zoom.get() * (width / MIN_SIZE.0).min(height / MIN_SIZE.1);
@@ -178,9 +185,9 @@ fn dissolve(key: &str, content: El) -> El {
 
 fn notice_bar(notice: &state::Notice) -> El {
     let (fill, ink) = if notice.error {
-        (theme::pin_misaligned(), theme::text_on_secret())
+        (theme::pin_misaligned(), theme::text_on_pin())
     } else {
-        (theme::action_on_identity(), theme::text_on_secret())
+        (theme::action_on_identity(), theme::text_on_action_identity())
     };
     row().key("notice-layer").pin_frac(Some(0.0), None, Some(0.0), Some(0.0)).pb(24.0).justify_center().child(
         row()

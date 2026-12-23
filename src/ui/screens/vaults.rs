@@ -13,7 +13,7 @@ pub fn view(state: &State) -> El {
         let name = format::vault_name(&path);
         let place = if path.exists() { format::short_path(&path) } else { "Arquivo não encontrado".into() };
         let (fill, ink, muted) = if index == 0 {
-            (theme::action_on_identity(), theme::text_on_secret(), theme::text_on_secret_muted())
+            (theme::action_on_identity(), theme::text_on_action_identity(), theme::text_on_action_identity().alpha(0.72))
         } else {
             (theme::surface_raised_identity(), theme::text_on_identity(), theme::text_on_identity_muted())
         };

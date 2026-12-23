@@ -1,7 +1,7 @@
 use rune::{Cx, El, Tx, col, icon, row, text};
 
 use super::blank;
-use super::entries::{glyph, pin_color};
+use super::entries::{glyph, mark_color, pin_color};
 use crate::core::model::Kind;
 use crate::ui::components::{Pin, Side, Tone, button, icon_button, lock_row, search_field};
 use crate::ui::format;
@@ -125,7 +125,7 @@ fn used(session: &Session) -> El {
                 .h(52.0)
                 .gap(12.0)
                 .center_y()
-                .child(icon(glyph(kind), 20.0).color(pin_color(kind)))
+                .child(icon(glyph(kind), 20.0).color(mark_color(kind)))
                 .child(text(entry.name.clone()).font(BODY).color(theme::text_on_identity()).grow(1.0).truncate())
                 .child(
                     text(format!("{verb} às {:02}:{:02}", time.hour(), time.minute()))

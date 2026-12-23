@@ -50,7 +50,7 @@ fn opened(name: &str, color: Color, lines: [&str; 2], mut beside: Option<El>, se
         .center_y()
         .corners([48.0, 0.0, 0.0, 48.0])
         .fill(color)
-        .child(text(name).font(display).color(theme::text_on_secret()).wrap().max_lines(2).grow(1.0));
+        .child(text(name).font(display).color(theme::text_on_pin()).wrap().max_lines(2).grow(1.0));
     let left = name_side().pt(16.0).pb(24.0).pl(24.0).gap(16.0).child(pin).child(data);
     let right = col().key("opened-secret").pt(16.0).pb(24.0).gap(16.0).child(secret).child(actions);
     split(left, right).key("opened").min_h(200.0)
@@ -75,7 +75,7 @@ fn backdrop(content: El) -> El {
 
 /// A pin with nothing to hold yet: what is missing on its name side, an empty slot on the other.
 fn empty(glyph: &'static Icon, color: Color, title: &str, hint: &str, buttons: impl IntoIterator<Item = El>) -> El {
-    let ink = theme::text_on_secret();
+    let ink = theme::text_on_pin();
     let pin = row()
         .h(96.0)
         .pl(28.0)
@@ -111,7 +111,7 @@ fn setting(label: &str, control: El) -> El {
         .center_y()
         .corners([22.0, 0.0, 0.0, 22.0])
         .fill(theme::pin_setting())
-        .child(text(label).font(BODY).color(theme::text_on_secret()).a11y_hidden());
+        .child(text(label).font(BODY).color(theme::text_on_pin()).a11y_hidden());
     split(
         name_side().pl(24.0).pt(4.0).pb(4.0).child(pin),
         row().px(24.0).gap(12.0).center_y().child(control),
