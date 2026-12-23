@@ -670,6 +670,15 @@ fn dragging_the_key_tip_follows_the_pointer_and_keeps_one_password() {
 }
 
 #[test]
+fn skipping_lookalikes_is_kept_and_reaches_the_generator() {
+    let mut app = App::open(Vec::new());
+    app.click("page-Preferências");
+    app.click("new-lookalikes");
+    assert!(Settings::load(&app.dir.0.join("settings.json")).password_skip_lookalikes);
+    assert!(app.state().session.as_ref().unwrap().options.skip_lookalikes);
+}
+
+#[test]
 fn an_entry_dropped_on_a_row_joins_its_folder() {
     let mut app = App::open(demo::items());
     app.rt.update(|s, tx| s.go(Screen::Page(Page::Kind(Kind::Password)), tx));

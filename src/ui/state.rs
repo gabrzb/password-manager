@@ -265,6 +265,7 @@ impl State {
             upper: true,
             digits: true,
             symbols: self.settings.password_symbols,
+            skip_lookalikes: self.settings.password_skip_lookalikes,
             by_words: self.settings.password_by_words,
             words: self.settings.password_words,
         }
@@ -481,6 +482,7 @@ impl State {
         change(&mut options);
         self.settings.password_length = options.length;
         self.settings.password_symbols = options.symbols;
+        self.settings.password_skip_lookalikes = options.skip_lookalikes;
         self.settings.password_by_words = options.by_words;
         self.settings.password_words = options.words;
         if let Some(session) = &mut self.session {

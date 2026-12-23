@@ -15,6 +15,7 @@ const LOWER: &[u8] = b"abcdefghijklmnopqrstuvwxyz";
 const UPPER: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const DIGITS: &[u8] = b"0123456789";
 const SYMBOLS: &[u8] = b"!#$%&*+-=?@_";
+const LOOKALIKES: &[u8] = b"l1IO0";
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Options {
@@ -23,13 +24,15 @@ pub struct Options {
     pub upper: bool,
     pub digits: bool,
     pub symbols: bool,
+    /// Leaves out characters that are easy to misread.
+    pub skip_lookalikes: bool,
     /// Words joined by hyphens instead of characters.
     pub by_words: bool,
     pub words: usize,
 }
 
 impl Options {
-    fn sets(&self) -> Vec<&'static [u8]> {
+    fn sets(&self) -> Vec<Vec<u8>> {
         let mut sets: Vec<_> =
             [(self.lower, LOWER), (self.upper, UPPER), (self.digits, DIGITS), (self.symbols, SYMBOLS)]
                 .into_iter()
@@ -38,7 +41,8 @@ impl Options {
         if sets.is_empty() {
             sets.push(LOWER);
         }
-        sets
+        let kept = |byte: &u8| !(self.skip_lookalikes && LOOKALIKES.contains(byte));
+        sets.into_iter().map(|set| set.iter().copied().filter(kept).collect()).collect()
     }
 
     /// Entropy in bits, slightly overstated because every chosen set must appear.
@@ -113,7 +117,7 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
 
-    const ALL: Options = Options { length: 18, lower: true, upper: true, digits: true, symbols: true, by_words: false, words: 0 };
+    const ALL: Options = Options { length: 18, lower: true, upper: true, digits: true, symbols: true, skip_lookalikes: false, by_words: false, words: 0 };
 
     #[test]
     fn uses_every_chosen_set_and_only_those() {
@@ -126,6 +130,16 @@ mod tests {
         }
         let digits = Options { lower: false, upper: false, symbols: false, ..ALL };
         assert!(generate(&digits).unwrap().bytes().all(|byte| byte.is_ascii_digit()));
+    }
+
+    #[test]
+    fn lookalikes_can_be_left_out() {
+        let options = Options { length: MAX_LENGTH, skip_lookalikes: true, ..ALL };
+        for _ in 0..200 {
+            assert!(!generate(&options).unwrap().bytes().any(|byte| b"l1IO0".contains(&byte)));
+        }
+        let digits = Options { length: 10, lower: false, upper: false, symbols: false, ..options };
+        assert_eq!(digits.bits(), 30);
     }
 
     #[test]
