@@ -34,6 +34,8 @@ features = [
     "desktop-shell",
     "embedded-sans",
     "layer-effects",
+    # Without it, every open and save dialog fails, and only at run time.
+    "native-file-dialog",
     "partial-damage",
     "png",
     "retained-paint",
