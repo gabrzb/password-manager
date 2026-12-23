@@ -49,6 +49,7 @@ pub fn overlay() -> Color {
 
 pub const BODY: TextStyle = TextStyle::new(14.0, 400.0);
 pub const TITLE: TextStyle = TextStyle::new(20.0, 400.0);
+pub const HEADLINE: TextStyle = TextStyle::new(28.0, 400.0);
 pub const DISPLAY: TextStyle = TextStyle::new(48.0, 400.0);
 
 pub const CONTROL_HEIGHT: f32 = 40.0;

@@ -93,15 +93,21 @@ pub fn view(state: &State, session: &Session, kind: Option<Kind>, cx: &mut Cx<St
     };
     let hint = format::search_hint(within, kind, total);
     let search = search_field(Side::Identity, &hint, &state.search);
+    if total == 0 && kind.is_none_or(|kind| session.folders(kind).next().is_none()) {
+        return col().h_full().child(bar(search, kind.map(new_folder))).child(backdrop(nothing_yet(kind)));
+    }
     let page = col().h_full().child(bar(search, toolbar(session, kind)));
     let entries = found(session, kind, &state.search.text);
-    if total == 0 && (kind.is_none() || session.folders(kind.unwrap_or(Kind::Password)).next().is_none()) {
-        return page.child(backdrop(nothing_yet(kind)));
-    }
     if entries.is_empty() && !state.search.text.is_empty() {
         let clear = button(Tone::QuietOnSecret, "clear", None, "Limpar busca")
             .on_press(|s: &mut State| s.search = line());
-        return page.child(backdrop(empty("Nada achado", "Nenhum registro combina com a busca.", [clear])));
+        return page.child(backdrop(empty(
+            &icons::MAGNIFYING_GLASS,
+            theme::pin_setting(),
+            "Nada achado",
+            "Nenhum registro combina com a busca.",
+            [clear],
+        )));
     }
     let page = match session.open.and_then(|id| Some((id, session.entry(&id)?))) {
         Some((id, entry)) => page.child(open_entry(state, session, id, entry, cx)),
@@ -142,30 +148,34 @@ fn toolbar(session: &Session, kind: Option<Kind>) -> Vec<El> {
             }
         },
     );
-    let folder = button(Tone::QuietOnSecret, "new-folder", Some(&icons::FOLDER_PLUS), "Nova pasta").on_press(
+    vec![organize, new_folder(kind), new_button(Some(kind))]
+}
+
+fn new_folder(kind: Kind) -> El {
+    button(Tone::QuietOnSecret, "new-folder", Some(&icons::FOLDER_PLUS), "Nova pasta").on_press(
         move |s: &mut State, tx: &mut Tx| {
             s.ask(Dialog::NewFolder(kind));
             tx.focus_when_shown("dialog-name", false);
         },
-    );
-    vec![organize, folder, new_button(Some(kind))]
+    )
 }
 
 fn nothing_yet(kind: Option<Kind>) -> El {
     let (title, hint) = match kind {
-        None => ("Cofre vazio", "Crie o primeiro registro ou traga as senhas do navegador."),
+        None => ("Cofre vazio", "Crie o primeiro ou traga as senhas do navegador."),
         Some(Kind::Password) => ("Nenhuma senha", "Crie a primeira ou traga as senhas do navegador."),
-        Some(Kind::Note) => ("Nenhuma nota", "Guarde códigos, frases e textos que só você deve ler."),
-        Some(Kind::Wifi) => ("Nenhuma rede", "Guarde o nome e a senha das redes que você usa."),
+        Some(Kind::Note) => ("Nenhuma nota", "Guarde códigos e textos que só você deve ler."),
+        Some(Kind::Wifi) => ("Nenhuma rede", "Guarde o nome e a senha das suas redes."),
     };
-    let mut buttons = Vec::new();
+    let mut buttons = vec![new_button(kind)];
     if matches!(kind, None | Some(Kind::Password)) {
         buttons.push(
             button(Tone::QuietOnSecret, "import", None, "Importar CSV")
                 .on_press(|s: &mut State, tx: &mut Tx| s.choose_csv(tx)),
         );
     }
-    empty(title, hint, buttons)
+    let (glyph, color) = kind.map_or((&icons::ROWS, theme::pin_setting()), |kind| (glyph(kind), pin_color(kind)));
+    empty(glyph, color, title, hint, buttons)
 }
 
 fn plain(entries: &[(&Id, &Entry)]) -> Vec<Row> {

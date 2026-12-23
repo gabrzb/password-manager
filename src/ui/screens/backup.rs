@@ -15,6 +15,8 @@ pub fn view(state: &State, session: &Session) -> El {
         let choose = button(Tone::PrimaryOnSecret, "choose", None, "Escolher pasta")
             .on_press(|s: &mut State, tx: &mut Tx| s.choose_backup_folder(false, tx));
         return col().h_full().child(bar(el(), [])).child(backdrop(empty(
+            &icons::ARCHIVE,
+            theme::pin_setting(),
             "Sem backup",
             "Escolha uma pasta, de preferência em outro disco. O Lacre só grava nela quando você mandar ou ligar o backup automático. As cópias são cifradas com a senha do cofre.",
             [choose],

@@ -1,5 +1,6 @@
 use rune::{Cursor, Cx, Drag, El, Phase, ScrollSpec, Tx, col, el, row, text};
 
+use super::blank;
 use crate::core::model::Kind;
 use crate::ui::components::{Side, Tone, button, cut_key, icon_button, key_cell, key_tip, stepper, switch};
 use crate::ui::state::{Session, State};
@@ -140,7 +141,7 @@ fn result(session: &Session) -> El {
 fn previous(session: &Session) -> El {
     let mut list = col().key("previous").grow(1.0).min_w(0.0).h_full().scroll(ScrollSpec::default());
     if session.previous.is_empty() {
-        return list;
+        return list.justify_center().child(blank("Anteriores", "As senhas que você descartar aqui ficam à mão até o cofre ser bloqueado."));
     }
     list = list.child(
         text("As anteriores somem quando o cofre é bloqueado.")

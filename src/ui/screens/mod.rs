@@ -11,10 +11,12 @@ pub mod preferences;
 pub mod security;
 pub mod vaults;
 
-use rune::{El, col, el, row, text};
+use rune::{Color, El, Icon, col, el, icon, row, text};
 
 use super::components::{name_side, split};
-use super::theme::{self, BODY, DISPLAY, TITLE};
+use super::theme::{self, BODY, DISPLAY, HEADLINE, TITLE};
+
+const EMPTY_HEIGHT: f32 = 220.0;
 
 /// The strip on top of every page: search on the name side, actions on the secret side.
 fn bar(name: El, actions: impl IntoIterator<Item = El>) -> El {
@@ -26,7 +28,7 @@ fn bar(name: El, actions: impl IntoIterator<Item = El>) -> El {
 }
 
 /// The enlarged item above a list.
-fn opened(name: &str, color: rune::Color, lines: [&str; 2], mut beside: Option<El>, secret: El, actions: El) -> El {
+fn opened(name: &str, color: Color, lines: [&str; 2], mut beside: Option<El>, secret: El, actions: El) -> El {
     let mut data = col().key("data").pl(28.0).gap(4.0);
     for (i, (line, style)) in lines.into_iter().zip([TITLE, BODY]).enumerate() {
         if !line.is_empty() {
@@ -38,7 +40,7 @@ fn opened(name: &str, color: rune::Color, lines: [&str; 2], mut beside: Option<E
             });
         }
     }
-    let display = if name.chars().count() > 12 { rune::tok::TextStyle::new(28.0, 400.0) } else { DISPLAY };
+    let display = if name.chars().count() > 12 { HEADLINE } else { DISPLAY };
     let pin = row()
         .key("opened-name")
         .min_h(96.0)
@@ -70,19 +72,34 @@ fn backdrop(content: El) -> El {
         .child(content)
 }
 
-fn empty(title: &str, hint: &str, buttons: impl IntoIterator<Item = El>) -> El {
-    let left = name_side().h_full().px(24.0).pt(48.0).child(
-        text(title).font(DISPLAY).color(theme::text_on_identity()).wrap(),
-    );
-    let mut right = col().h_full().px(24.0).pt(48.0).gap(24.0).child(
-        text(hint).font(TITLE).color(theme::text_on_secret_muted()).wrap(),
-    );
-    let mut line = row().gap(12.0);
-    for button in buttons {
-        line = line.child(button);
-    }
-    right = right.child(line);
-    split(left, right).key("empty").h_full()
+/// A pin with nothing to hold yet: what is missing on its name side, an empty slot on the other.
+fn empty(glyph: &'static Icon, color: Color, title: &str, hint: &str, buttons: impl IntoIterator<Item = El>) -> El {
+    let ink = theme::text_on_secret();
+    let pin = row()
+        .h(96.0)
+        .pl(28.0)
+        .pr(16.0)
+        .gap(16.0)
+        .center_y()
+        .corners([48.0, 0.0, 0.0, 48.0])
+        .fill(color)
+        .child(icon(glyph, 28.0).color(ink))
+        .child(text(title).font(HEADLINE).color(ink));
+    let hint = text(hint).font(BODY).color(theme::text_on_identity_muted()).wrap().ml(28.0).mr(24.0);
+    let slot = el().w(320.0).h(96.0).corners([0.0, 48.0, 48.0, 0.0]).fill(theme::pin_track());
+    let left = col().h(EMPTY_HEIGHT).pl(24.0).gap(20.0).child(pin).child(hint);
+    let right = col().h(EMPTY_HEIGHT).gap(20.0).child(slot).child(actions(buttons));
+    split(name_side().h_full().justify_center().child(left), col().h_full().justify_center().child(right))
+        .key("empty")
+        .h_full()
+}
+
+/// What will show up in a dark area that is still blank.
+fn blank(title: &str, hint: &str) -> El {
+    col()
+        .gap(8.0)
+        .child(text(title).font(TITLE).color(theme::text_on_identity()))
+        .child(text(hint).font(BODY).color(theme::text_on_identity_muted()).wrap())
 }
 
 /// One setting: its name on the dark half, its control on the light half.

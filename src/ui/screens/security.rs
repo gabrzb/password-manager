@@ -4,7 +4,7 @@ use super::{actions, backdrop, bar, empty, entries, gap, opened, setting};
 use crate::core::model::{Content, Entry, Id, Item, Kind};
 use crate::ui::components::{Side, Tone, button, closed_secret, name_side, search_field, segmented, split};
 use crate::ui::dialog::Dialog;
-use crate::ui::format;
+use crate::ui::{format, icons};
 use crate::ui::state::{Session, State};
 use crate::ui::theme::{self, BODY};
 use rune::{icon, text};
@@ -24,7 +24,7 @@ pub fn view(state: &State, session: &Session, _: &mut Cx<State>) -> El {
         } else {
             "Nenhum aviso combina com a busca."
         };
-        list = list.child(empty("Tudo na linha", hint, []).h(200.0));
+        list = list.child(empty(&icons::SHIELD, theme::pin_note(), "Tudo na linha", hint, []).h(260.0));
     } else {
         let current = found.iter().find(|(id, _)| session.open == Some(**id)).unwrap_or(&found[0]);
         page = page.child(warning(session, *current.0, current.1));
