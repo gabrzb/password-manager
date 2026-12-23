@@ -45,8 +45,6 @@ impl State {
     }
 
     fn leave_to(&mut self, screen: Screen, tx: &mut Tx) {
-        // Pages swap at once: two of them fading over each other read as a glitch.
-        tx.instant();
         self.editor = Editor::default();
         match screen {
             Screen::Login => self.lock(tx),

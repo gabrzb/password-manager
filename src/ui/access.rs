@@ -117,12 +117,13 @@ impl State {
         self.notice = None;
         self.run(
             move || Session::load(Vault::create(&target, &password)?, options),
-            move |state, result, _| {
+            move |state, result, tx| {
                 state.busy = false;
                 match result {
                     Ok(session) => {
                         state.path = path;
                         state.enter(session);
+                        tx.animated();
                     }
                     Err(Error::File(e)) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                         state.fail("Já existe um arquivo com esse nome. Escolha outro");
@@ -190,6 +191,7 @@ impl State {
             if left.is_zero() {
                 let session = self.opening.take().map(|(session, _)| session);
                 session.into_iter().for_each(|session| self.enter(session));
+                tx.animated();
                 changed = true;
             } else {
                 tx.wake_after(left);

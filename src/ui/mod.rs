@@ -14,7 +14,10 @@ mod state;
 mod tests;
 mod theme;
 
-use rune::{App, AppSpec, Cx, El, KeyEvent, PowerEvent, QuitReason, QuitResponse, Tx, col, el, row, text};
+use rune::{
+    App, AppSpec, Curve, Cx, Easing, El, KeyEvent, PowerEvent, QuitReason, QuitResponse, Transition, Tx, col, el, row,
+    text,
+};
 
 use components::{icon_button, sidebar};
 use screens::{backup, create, dialogs, editor as editor_screen, entries, generator, home, login, preferences, security, vaults};
@@ -117,8 +120,8 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
             tx.live_only();
         })
         .child(match (state.screen, &state.session) {
-            (Screen::Create, _) => create::view(state),
-            (Screen::Login, _) => login::view(state, cx),
+            (Screen::Create, _) => dissolve("create-screen", create::view(state)),
+            (Screen::Login, _) => dissolve("login-screen", login::view(state, cx)),
             (Screen::Page(page), Some(session)) => {
                 let content = if state.editor.active {
                     editor_screen::view(state, session)
@@ -135,19 +138,15 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
                         Page::Preferences => preferences::view(state),
                     }
                 };
-                row()
+                let shown = dissolve(&format!("{page:?}-{}", state.editor.active), content);
+                let page = row()
                     .w_full()
                     .h_full()
                     .child(sidebar(state, session, page))
-                    .child(col().key("page").role("main").grow(1.0).min_w(0.0).h_full().child(
-                        col()
-                            .key(format!("{page:?}-{}", state.editor.active))
-                            .w_full()
-                            .h_full()
-                            .child(content),
-                    ))
+                    .child(col().key("page").role("main").grow(1.0).min_w(0.0).h_full().child(shown));
+                dissolve("vault-screen", page)
             }
-            _ => vaults::view(state),
+            _ => dissolve("vaults-screen", vaults::view(state)),
         });
     if let (Some(dialog), Some(session)) = (&state.dialog, &state.session) {
         root = root.child(dialogs::view(state, session, dialog));
@@ -155,6 +154,19 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         root = root.child(notice_bar(notice));
     }
     root
+}
+
+/// The new screen stands whole underneath while the old one, drawn above it, fades away.
+fn dissolve(key: &str, content: El) -> El {
+    // An instant entrance would let every part inside fade in by itself.
+    let enter = Curve::tween(0.001, Easing::LINEAR);
+    col()
+        .key(key)
+        .w_full()
+        .h_full()
+        .transition(Transition::opacity())
+        .transition_motion(enter, Curve::tween(0.22, Easing::EASE_IN_OUT))
+        .child(content)
 }
 
 fn notice_bar(notice: &state::Notice) -> El {
