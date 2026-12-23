@@ -131,3 +131,7 @@ As cenas estão em [`src/ui/demo.rs`](src/ui/demo.rs). Não use `inspect` em bui
 - Ícones: [Phosphor Icons](https://phosphoricons.com), [licença MIT](assets/icons/LICENSE)
 - Fonte: Atkinson Hyperlegible Next, [SIL Open Font License 1.1](assets/fonts/OFL.txt)
 - Palavras em português: lista BIP 39, [licença MIT](assets/words/LICENSE)
+
+## Licença
+
+O código do Lacre é distribuído sob a [licença MIT](LICENSE). Os ícones, a fonte e a lista de palavras seguem as licenças citadas em [Créditos](#créditos).
