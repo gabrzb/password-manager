@@ -12,7 +12,7 @@ use super::vault::partial::PartialFile;
 pub struct Settings {
     /// Most recent first.
     pub vaults: Vec<KnownVault>,
-    pub lock_after_minutes: u32,
+    pub lock_after_minutes: Option<u32>,
     pub clear_copy_after_seconds: Option<u64>,
     pub text_size: u32,
     pub reduce_motion: bool,
@@ -34,7 +34,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             vaults: Vec::new(),
-            lock_after_minutes: 5,
+            lock_after_minutes: Some(5),
             clear_copy_after_seconds: Some(30),
             text_size: 14,
             reduce_motion: false,
@@ -115,7 +115,7 @@ mod tests {
         let path = dir.0.join("settings.json");
         fs::write(&path, r#"{"vaults":[{"path":"/a.lacre"}],"future":1}"#).unwrap();
         let settings = Settings::load(&path);
-        assert_eq!(settings.lock_after_minutes, 5);
+        assert_eq!(settings.lock_after_minutes, Some(5));
         assert!(!settings.vaults[0].automatic_backup);
 
         fs::write(&path, "{").unwrap();

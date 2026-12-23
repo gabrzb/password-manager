@@ -178,8 +178,9 @@ impl State {
         self.last_activity = Timestamp::now();
     }
 
-    fn idle_deadline(&self) -> Timestamp {
-        self.last_activity + SignedDuration::from_mins(self.settings.lock_after_minutes.into())
+    fn idle_deadline(&self) -> Option<Timestamp> {
+        let minutes = self.settings.lock_after_minutes?;
+        Some(self.last_activity + SignedDuration::from_mins(minutes.into()))
     }
 
     /// Wall clock on purpose: time asleep counts as idle.
@@ -201,14 +202,15 @@ impl State {
             if now < self.last_activity {
                 self.last_activity = now;
             }
-            if now >= self.idle_deadline() {
+            if self.idle_deadline().is_some_and(|deadline| now >= deadline) {
                 self.lock(tx);
                 self.tell("Cofre bloqueado por falta de uso");
                 return true;
             }
             changed |= self.back_up_when_due(now);
             let next = self.session.as_ref().map_or(now, |session| session.next_backup_check);
-            tx.wake_at_unix(self.idle_deadline().min(next.max(now + SignedDuration::from_secs(1))).as_millisecond());
+            let next = next.max(now + SignedDuration::from_secs(1));
+            tx.wake_at_unix(self.idle_deadline().map_or(next, |deadline| deadline.min(next)).as_millisecond());
         }
         if self.screen == Screen::Login && self.seconds_to_retry() > 0 {
             tx.wake_after(Duration::from_millis(250));

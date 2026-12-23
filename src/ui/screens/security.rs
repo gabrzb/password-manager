@@ -49,7 +49,7 @@ pub fn view(state: &State, session: &Session, _: &mut Cx<State>) -> El {
             segmented(
                 "autolock",
                 "Bloquear sem uso",
-                &[(1, "1 min"), (5, "5 min"), (30, "30 min")],
+                &[(Some(1), "1 min"), (Some(5), "5 min"), (Some(30), "30 min"), (None, "Nunca")],
                 settings.lock_after_minutes,
                 |s, minutes| {
                     s.settings.lock_after_minutes = minutes;
