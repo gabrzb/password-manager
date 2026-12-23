@@ -3,9 +3,9 @@ pub(crate) mod partial;
 pub mod restore;
 pub mod retention;
 
-use std::fs::{self, OpenOptions};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 use std::{fmt, io};
 
 use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior, params};
@@ -79,21 +79,20 @@ impl From<io::Error> for Error {
 
 #[derive(PartialEq)]
 struct Fingerprint {
-    device: u64,
-    inode: u64,
+    /// Device and inode, or the creation time on Windows.
+    identity: (u64, u64),
     size: u64,
-    modified: (i64, i64),
+    modified: SystemTime,
 }
 
 impl Fingerprint {
     fn of(path: &Path) -> io::Result<Self> {
         let m = fs::metadata(path)?;
-        Ok(Fingerprint {
-            device: m.dev(),
-            inode: m.ino(),
-            size: m.size(),
-            modified: (m.mtime(), m.mtime_nsec()),
-        })
+        #[cfg(unix)]
+        let identity = (std::os::unix::fs::MetadataExt::dev(&m), std::os::unix::fs::MetadataExt::ino(&m));
+        #[cfg(windows)]
+        let identity = (std::os::windows::fs::MetadataExt::creation_time(&m), 0);
+        Ok(Fingerprint { identity, size: m.len(), modified: m.modified()? })
     }
 
     fn check(&self, path: &Path) -> Result<(), Error> {
@@ -123,7 +122,7 @@ impl Vault {
         if !crypto::is_strong(password) {
             return Err(Error::WeakPassword);
         }
-        OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;
+        partial::create_private(path)?;
         Self::initialize(path, password, cost).inspect_err(|_| {
             let _ = fs::remove_file(path);
         })
@@ -400,11 +399,12 @@ mod tests {
         assert_eq!(fs::read(dir.vault()).unwrap(), b"precious");
     }
 
+    #[cfg(unix)]
     #[test]
     fn only_the_owner_can_read_the_file() {
         let dir = TempDir::new();
         Vault::create_with(&dir.vault(), PASSWORD, LIGHT).unwrap();
-        assert_eq!(fs::metadata(dir.vault()).unwrap().mode() & 0o777, 0o600);
+        assert_eq!(std::os::unix::fs::MetadataExt::mode(&fs::metadata(dir.vault()).unwrap()) & 0o777, 0o600);
     }
 
     #[test]
