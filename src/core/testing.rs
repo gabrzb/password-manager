@@ -47,5 +47,6 @@ pub fn login(name: &str, password: &str) -> Item {
             password: Zeroizing::new(password.into()),
             notes: Zeroizing::new("plain-notes".into()),
         },
+        ignored: false,
     })
 }

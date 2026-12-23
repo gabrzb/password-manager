@@ -142,6 +142,7 @@ fn draft(format: &Format, row: &Row, now: i64) -> Option<Draft> {
             created: row.date(format.created).unwrap_or(updated),
             updated,
             content,
+            ignored: false,
         },
         has_extras,
     })

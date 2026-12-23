@@ -28,6 +28,9 @@ pub struct Entry {
     pub created: i64,
     pub updated: i64,
     pub content: Content,
+    /// The user dismissed the warning about this password.
+    #[serde(default)]
+    pub ignored: bool,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -89,6 +92,7 @@ mod tests {
             created: 1,
             updated: 2,
             content: Content::Note { text: Zeroizing::new(text.into()) },
+            ignored: false,
         })
     }
 
