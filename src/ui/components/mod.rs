@@ -15,7 +15,7 @@ pub use logo::logo;
 pub use secret::{closed_secret, open_secret};
 pub use sidebar::sidebar;
 pub use split::{name_side, split};
-pub use spring::{Piece, coil};
+pub use spring::coil;
 pub use toggles::{segmented, stepper, switch};
 
 /// Which half of the lock a control sits on.

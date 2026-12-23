@@ -39,8 +39,8 @@ colors! {
     pin_track = 0xD3D5D5;
     pin_hole = 0x1A1A1A;
     spring = 0xC9CACA;
-    lock_spring = 0x7D8080;
-    metal = 0xA3A6A6;
+    spring_line = 0x9A9D9D;
+    metal = 0xC9CACA;
 }
 
 pub fn overlay() -> Color {
