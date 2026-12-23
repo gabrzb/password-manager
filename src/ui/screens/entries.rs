@@ -10,7 +10,7 @@ use super::{actions, backdrop, bar, empty, note, opened};
 use crate::core::model::{Content, Entry, Id, Kind};
 use crate::core::settings::Order;
 use crate::ui::components::{
-    Side, TYPED, Tone, button, closed_secret, coil, icon_button, open_secret, search_field, split,
+    Side, TYPED, Tone, button, closed_secret, coil, disabled, icon_button, open_secret, search_field, split,
 };
 use crate::ui::dialog::Dialog;
 use crate::ui::state::{Session, State, line};
@@ -98,9 +98,9 @@ pub fn view(state: &State, session: &Session, kind: Option<Kind>, cx: &mut Cx<St
     let hint = format::search_hint(within, kind, total);
     let search = search_field(Side::Identity, &hint, &state.search);
     if total == 0 && kind.is_none_or(|kind| session.folders(kind).next().is_none()) {
-        return col().h_full().child(bar(search, kind.map(new_folder))).child(backdrop(nothing_yet(kind)));
+        return col().h_full().child(bar(search, kind.map(new_folder))).child(backdrop(nothing_yet(state, kind)));
     }
-    let page = col().h_full().child(bar(search, toolbar(session, kind)));
+    let page = col().h_full().child(bar(search, toolbar(state, session, kind)));
     let entries = found(session, kind, &state.search.text, state.settings.order);
     if entries.is_empty() && !state.search.text.is_empty() {
         let clear = button(Tone::QuietOnSecret, "clear", None, "Limpar busca")
@@ -124,8 +124,13 @@ pub fn view(state: &State, session: &Session, kind: Option<Kind>, cx: &mut Cx<St
     page.child(backdrop(list(rows)))
 }
 
-fn toolbar(session: &Session, kind: Option<Kind>) -> Vec<El> {
-    let Some(kind) = kind else { return vec![new_button(None)] };
+fn import_button(state: &State) -> El {
+    let import = button(Tone::QuietOnSecret, "import", None, if state.busy { "Lendo" } else { "Importar CSV" });
+    if state.busy { disabled(import) } else { import.on_press(|s: &mut State, tx: &mut Tx| s.choose_csv(tx)) }
+}
+
+fn toolbar(state: &State, session: &Session, kind: Option<Kind>) -> Vec<El> {
+    let Some(kind) = kind else { return vec![import_button(state), new_button(None)] };
     if let Some(selected) = &session.selected {
         let count = format::count(selected.len(), "selecionado", "selecionados");
         let label = text(count).font(BODY).color(theme::text_on_secret_muted());
@@ -164,7 +169,7 @@ fn new_folder(kind: Kind) -> El {
     )
 }
 
-fn nothing_yet(kind: Option<Kind>) -> El {
+fn nothing_yet(state: &State, kind: Option<Kind>) -> El {
     let (title, hint) = match kind {
         None => ("Cofre vazio", "Crie o primeiro ou traga as senhas do navegador."),
         Some(Kind::Password) => ("Nenhuma senha", "Crie a primeira ou traga as senhas do navegador."),
@@ -173,10 +178,7 @@ fn nothing_yet(kind: Option<Kind>) -> El {
     };
     let mut buttons = vec![new_button(kind)];
     if matches!(kind, None | Some(Kind::Password)) {
-        buttons.push(
-            button(Tone::QuietOnSecret, "import", None, "Importar CSV")
-                .on_press(|s: &mut State, tx: &mut Tx| s.choose_csv(tx)),
-        );
+        buttons.push(import_button(state));
     }
     let (glyph, color) = kind.map_or((&icons::ROWS, theme::pin_setting()), |kind| (glyph(kind), pin_color(kind)));
     empty(glyph, color, title, hint, buttons)
