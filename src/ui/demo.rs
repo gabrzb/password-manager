@@ -148,9 +148,20 @@ pub static SCENES: &[(&str, fn(&mut State))] = &[
         }
         s.show(Screen::Vaults);
     }),
-    ("empty", |s| {
-        fill(s, &TempDir::new(), Vec::new());
-        s.show(Screen::Page(Page::All));
+    ("first", |s| {
+        s.settings.vaults.clear();
+        s.show(Screen::Vaults);
+    }),
+    ("empty", |s| open_empty(s, Page::All)),
+    ("empty-home", |s| open_empty(s, Page::Home)),
+    ("empty-passwords", |s| open_empty(s, Page::Kind(Kind::Password))),
+    ("empty-notes", |s| open_empty(s, Page::Kind(Kind::Note))),
+    ("empty-wifi", |s| open_empty(s, Page::Kind(Kind::Wifi))),
+    ("empty-security", |s| open_empty(s, Page::Security)),
+    ("empty-search", |s| {
+        open(s, Page::All);
+        s.search = super::state::line();
+        s.search.text = "zzz".into();
     }),
 ];
 
@@ -163,5 +174,11 @@ fn open_on_disk(state: &mut State) {
 #[cfg(feature = "inspect")]
 fn open(state: &mut State, page: Page) {
     fill(state, &TempDir::new(), items());
+    state.show(Screen::Page(page));
+}
+
+#[cfg(feature = "inspect")]
+fn open_empty(state: &mut State, page: Page) {
+    fill(state, &TempDir::new(), Vec::new());
     state.show(Screen::Page(page));
 }
