@@ -5,8 +5,9 @@ use rune::{FileDialogOptions, Tx};
 use zeroize::Zeroizing;
 
 use super::editor::Editor;
-use super::state::{Form, Screen, Session, State};
+use super::state::{Form, Screen, Session, State, fresh_id};
 use crate::core::crypto;
+use crate::core::model::Item;
 use crate::core::vault::{Error, Vault};
 
 const FREE_ATTEMPTS: u32 = 3;
@@ -34,8 +35,12 @@ impl State {
         self.busy = true;
         self.notice = None;
         self.run(
-            move || Session::load(Vault::open(&path, &password)?, options),
-            |state, result, tx| {
+            move || (Vault::open(&path, &password).and_then(|vault| Session::load(vault, options)), path),
+            |state, (result, path), tx| {
+                // The user may have gone back and picked another vault meanwhile.
+                if state.screen != Screen::Login || state.path != path {
+                    return;
+                }
                 state.busy = false;
                 match result {
                     Ok(session) => state.enter(session),
@@ -134,8 +139,19 @@ impl State {
 
     /// Backs up when the user turned that on, then forgets every secret.
     pub fn lock(&mut self, tx: &mut Tx) {
+        self.keep_draft();
         self.back_up_on_close();
         self.close_session(tx);
+    }
+
+    /// Unsaved work becomes a separate entry, so a half-typed password never replaces a good one.
+    pub fn keep_draft(&mut self) {
+        if !self.editor.is_dirty() {
+            return;
+        }
+        let Ok(id) = fresh_id() else { return };
+        let draft = self.editor.draft(Timestamp::now().as_second());
+        self.apply(vec![(id, Item::Entry(draft))], &[]);
     }
 
     pub fn close_session(&mut self, tx: &mut Tx) {

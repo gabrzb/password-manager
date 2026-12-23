@@ -1,4 +1,5 @@
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
 
 use rune::{Tx, Waker};
 
@@ -43,6 +44,17 @@ impl State {
                 waker();
             }
         });
+    }
+
+    /// Blocks the window: only for when the system is about to end the app.
+    pub fn wait_for_jobs(&mut self, limit: Duration, tx: &mut Tx) {
+        let end = Instant::now() + limit;
+        while self.jobs.running > 0
+            && let Ok(done) = self.jobs.receiver.recv_timeout(end.saturating_duration_since(Instant::now()))
+        {
+            self.jobs.running -= 1;
+            done(self, tx);
+        }
     }
 
     pub fn finish_jobs(&mut self, tx: &mut Tx) -> bool {

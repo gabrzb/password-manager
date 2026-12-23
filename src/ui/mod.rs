@@ -21,6 +21,8 @@ use screens::{backup, create, dialogs, editor as editor_screen, entries, generat
 use state::{Page, Screen, State};
 use theme::BODY;
 
+/// The system kills apps that hold a shutdown for much longer.
+const SHUTDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
 const MIN_SIZE: (f32, f32) = (1100.0, 660.0);
 
 static FONTS: &[&[u8]] = &[include_bytes!("../../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf")];
@@ -38,8 +40,14 @@ pub fn run() {
             }
         })
         .on_quit_request_with_reason(|state, reason, tx| {
-            let done = state.request_quit(tx);
-            if done || reason == QuitReason::SessionEnd { QuitResponse::Quit } else { QuitResponse::Defer }
+            if state.request_quit(tx) {
+                return QuitResponse::Quit;
+            }
+            if reason == QuitReason::SessionEnd {
+                state.wait_for_jobs(SHUTDOWN_WAIT, tx);
+                return QuitResponse::Quit;
+            }
+            QuitResponse::Defer
         })
         .run();
 }
@@ -97,7 +105,10 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .h_full()
         .fill(theme::surface_secret())
-        .on_pointer_move_local(|s: &mut State, _, _| s.touch())
+        .on_pointer_move_local(|s: &mut State, _, tx| {
+            s.touch();
+            tx.live_only();
+        })
         .child(match (state.screen, &state.session) {
             (Screen::Create, _) => create::view(state),
             (Screen::Login, _) => login::view(state, cx),

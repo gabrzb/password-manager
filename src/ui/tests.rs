@@ -404,3 +404,69 @@ fn the_whole_page_is_reachable_with_the_keyboard() {
         assert!(seen.contains(key), "{key} is not reachable: {seen:?}");
     }
 }
+
+#[test]
+fn locking_with_unsaved_work_keeps_a_draft_and_the_original() {
+    let mut app = App::open(demo::items());
+    app.rt.update(|s, tx| {
+        s.edit_entry([3; 16], tx);
+        s.editor.secret = TextEdit::new("metade").secure();
+        s.last_activity = Timestamp::now() - SignedDuration::from_mins(5);
+    });
+    let path = app.state().path.clone();
+    app.settle();
+    assert!(app.state().session.is_none());
+    let items = Vault::open(&path, PASSWORD).unwrap().items().unwrap();
+    let find = |wanted: &str| {
+        items.iter().find_map(|(_, item)| match item {
+            Item::Entry(entry) if entry.name == wanted => match &entry.content {
+                Content::Password { password, .. } => Some(password.to_string()),
+                _ => None,
+            },
+            _ => None,
+        })
+    };
+    assert_eq!(find("Banco Inter").as_deref(), Some("tR7#kQ2v-Lx9dK4p"));
+    assert_eq!(find("Banco Inter (rascunho)").as_deref(), Some("metade"));
+}
+
+#[test]
+fn leaving_while_a_vault_opens_drops_the_result() {
+    let mut app = App::open(demo::items());
+    app.click("lock");
+    app.type_into("password", PASSWORD);
+    app.press(Key::Enter);
+    app.click("other");
+    app.settle();
+    assert!(app.state().session.is_none() && !app.state().busy);
+    assert_eq!(app.state().screen, Screen::Vaults);
+}
+
+#[test]
+fn a_shutdown_waits_for_the_last_backup() {
+    let mut app = App::open(demo::items());
+    let folder = app.dir.0.join("backups");
+    fs::create_dir(&folder).unwrap();
+    let chosen = folder.clone();
+    app.rt.update(move |s, tx| {
+        let known = s.settings.remember(&s.path.clone());
+        known.backup_folder = Some(chosen);
+        known.automatic_backup = true;
+        s.session.as_mut().unwrap().changed = true;
+        assert!(!s.request_quit(tx));
+        s.wait_for_jobs(Duration::from_secs(10), tx);
+    });
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+}
+
+#[test]
+fn moving_the_pointer_counts_as_use() {
+    let mut app = App::open(demo::items());
+    let old = Timestamp::now() - SignedDuration::from_mins(3);
+    app.rt.update(move |s, _| s.last_activity = old);
+    app.frame();
+    let (x, y) = app.rt.find("page-Backup").unwrap();
+    app.rt.pointer_move(x, y);
+    app.frame();
+    assert!(app.state().last_activity > old);
+}
