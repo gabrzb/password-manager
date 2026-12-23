@@ -737,6 +737,18 @@ fn an_old_password_warns_until_it_changes_or_the_warning_is_off() {
 }
 
 #[test]
+fn minimizing_locks_only_when_asked() {
+    let mut app = App::open(demo::items());
+    app.rt.update(|s, tx| s.minimized(tx));
+    assert!(app.state().session.is_some());
+    app.click("page-Segurança");
+    app.rt.update(|s, _| s.settings.lock_on_minimize = true);
+    app.rt.update(|s, tx| s.minimized(tx));
+    assert!(app.state().session.is_none());
+    assert_eq!(app.state().screen, Screen::Login);
+}
+
+#[test]
 fn an_entry_dropped_on_a_row_joins_its_folder() {
     let mut app = App::open(demo::items());
     app.rt.update(|s, tx| s.go(Screen::Page(Page::Kind(Kind::Password)), tx));

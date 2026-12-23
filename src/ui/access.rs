@@ -154,6 +154,14 @@ impl State {
         self.close_session(tx);
     }
 
+    /// Wayland does not tell a minimized window from one on another desktop: both lock.
+    pub fn minimized(&mut self, tx: &mut Tx) {
+        if self.settings.lock_on_minimize && self.session.is_some() {
+            self.lock(tx);
+            self.tell("Cofre bloqueado ao minimizar");
+        }
+    }
+
     /// Unsaved work becomes a separate entry, so a half-typed password never replaces a good one.
     pub fn keep_draft(&mut self) {
         if !self.editor.is_dirty() {

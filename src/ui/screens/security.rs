@@ -68,6 +68,13 @@ pub fn view(state: &State, session: &Session, _: &mut Cx<State>) -> El {
             ),
         ))
         .child(setting(
+            "Bloquear ao minimizar",
+            switch(Side::Secret, "lock-minimized", "Bloquear ao minimizar", settings.lock_on_minimize, |s, _| {
+                s.settings.lock_on_minimize ^= true;
+                s.save_settings();
+            }),
+        ))
+        .child(setting(
             "Limpar senha copiada",
             segmented(
                 "clear-copy",

@@ -45,6 +45,7 @@ pub struct Settings {
     /// Most recent first.
     pub vaults: Vec<KnownVault>,
     pub lock_after_minutes: Option<u32>,
+    pub lock_on_minimize: bool,
     pub clear_copy_after_seconds: Option<u64>,
     pub hide_shown_after_seconds: Option<u64>,
     pub warn_old_passwords: bool,
@@ -91,6 +92,7 @@ impl Default for Settings {
         Settings {
             vaults: Vec::new(),
             lock_after_minutes: Some(5),
+            lock_on_minimize: false,
             clear_copy_after_seconds: Some(30),
             hide_shown_after_seconds: Some(30),
             warn_old_passwords: true,
