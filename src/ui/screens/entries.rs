@@ -8,6 +8,7 @@ use rune::{
 
 use super::{actions, backdrop, bar, empty, note, opened};
 use crate::core::model::{Content, Entry, Id, Kind};
+use crate::core::settings::Order;
 use crate::ui::components::{
     Side, TYPED, Tone, button, closed_secret, coil, icon_button, open_secret, search_field, split,
 };
@@ -73,14 +74,17 @@ fn matches(entry: &Entry, query: &str) -> bool {
     fields.iter().any(|field| format::fold(field).contains(query))
 }
 
-pub fn found<'a>(session: &'a Session, kind: Option<Kind>, search: &str) -> Vec<(&'a Id, &'a Entry)> {
+pub fn found<'a>(session: &'a Session, kind: Option<Kind>, search: &str, order: Order) -> Vec<(&'a Id, &'a Entry)> {
     let query = format::fold(search.trim());
     let mut entries: Vec<_> = session
         .entries()
         .filter(|(_, entry)| kind.is_none_or(|kind| entry.content.kind() == kind))
         .filter(|(_, entry)| query.is_empty() || matches(entry, &query))
         .collect();
-    entries.sort_by_cached_key(|(id, entry)| (format::fold(&entry.name), **id));
+    entries.sort_by_cached_key(|(id, entry)| {
+        let newest = if order == Order::Recent { -entry.updated } else { 0 };
+        (newest, format::fold(&entry.name), **id)
+    });
     entries
 }
 
@@ -97,7 +101,7 @@ pub fn view(state: &State, session: &Session, kind: Option<Kind>, cx: &mut Cx<St
         return col().h_full().child(bar(search, kind.map(new_folder))).child(backdrop(nothing_yet(kind)));
     }
     let page = col().h_full().child(bar(search, toolbar(session, kind)));
-    let entries = found(session, kind, &state.search.text);
+    let entries = found(session, kind, &state.search.text, state.settings.order);
     if entries.is_empty() && !state.search.text.is_empty() {
         let clear = button(Tone::QuietOnSecret, "clear", None, "Limpar busca")
             .on_press(|s: &mut State| s.search = line());

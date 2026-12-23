@@ -6,9 +6,9 @@ use rune::{Env, Key, KeyEvent, Mods, Runtime, TextEdit};
 use zeroize::Zeroizing;
 
 use super::state::{Page, Screen, State};
-use super::{demo, spec, view};
+use super::{demo, screens, spec, view};
 use crate::core::model::{Content, Item, Kind};
-use crate::core::settings::Settings;
+use crate::core::settings::{Order, Settings};
 use crate::core::testing::{LIGHT, OTHER, PASSWORD, TempDir};
 use crate::core::vault::Vault;
 
@@ -717,4 +717,19 @@ fn a_shown_password_hides_itself_but_a_note_stays() {
         app.settle();
         assert_eq!(app.state().session.as_ref().unwrap().shown, still_shown, "{n} after {seconds} s");
     }
+}
+
+#[test]
+fn lists_follow_the_chosen_order() {
+    let mut items = demo::items();
+    for (id, item) in &mut items {
+        if let (Item::Entry(entry), [5, ..]) = (item, id) {
+            entry.updated += 60;
+        }
+    }
+    let app = App::open(items);
+    let session = app.state().session.as_ref().unwrap();
+    let first = |order| screens::entries::found(session, Some(Kind::Password), "", order)[0].1.name.clone();
+    assert_eq!(first(Order::Name), "Academia Vértice");
+    assert_eq!(first(Order::Recent), "Correios");
 }

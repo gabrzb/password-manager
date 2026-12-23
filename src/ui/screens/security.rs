@@ -12,7 +12,7 @@ use rune::{icon, text};
 pub fn view(state: &State, session: &Session, _: &mut Cx<State>) -> El {
     let total = session.total(Some(Kind::Password));
     let hint = format::search_hint("nas", Some(Kind::Password), total);
-    let found: Vec<_> = entries::found(session, Some(Kind::Password), &state.search.text)
+    let found: Vec<_> = entries::found(session, Some(Kind::Password), &state.search.text, state.settings.order)
         .into_iter()
         .filter(|(id, _)| session.problems.contains_key(*id))
         .collect();

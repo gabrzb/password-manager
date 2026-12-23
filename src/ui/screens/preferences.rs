@@ -1,7 +1,8 @@
 use rune::{El, ScrollSpec, Tx, col, text};
 
 use super::{backdrop, gap, setting};
-use crate::ui::components::{Side, Tone, button, disabled, name_side, split, stepper, switch};
+use crate::core::settings::Order;
+use crate::ui::components::{Side, Tone, button, disabled, name_side, segmented, split, stepper, switch};
 use crate::ui::dialog::Dialog;
 use crate::ui::state::State;
 use crate::ui::theme::{self, TITLE};
@@ -37,6 +38,19 @@ pub fn view(state: &State) -> El {
         .child(toggle("reduce-motion", "Reduzir movimento", settings.reduce_motion, |s| {
             s.settings.reduce_motion ^= true;
         }))
+        .child(setting(
+            "Ordem das listas",
+            segmented(
+                "order",
+                "Ordem das listas",
+                &[(Order::Name, "Nome"), (Order::Recent, "Mais recentes")],
+                settings.order,
+                |s, order| {
+                    s.settings.order = order;
+                    s.save_settings();
+                },
+            ),
+        ))
         .child(gap())
         .child(setting(
             "Tamanho das senhas novas",
