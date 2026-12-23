@@ -11,6 +11,7 @@ use crate::ui::{format, icons};
 pub fn view(state: &State) -> El {
     let settings = &state.settings;
     let side = Side::Secret;
+    let options = state.default_options();
     let toggle = |key: &str, label: &str, on: bool, flip: fn(&mut State)| {
         setting(label, switch(side, key, label, on, move |s, _| {
             flip(s);
@@ -22,7 +23,7 @@ pub fn view(state: &State) -> El {
     let import =
         if state.busy { disabled(import) } else { import.on_press(|s: &mut State, tx: &mut Tx| s.choose_csv(tx)) };
     let title = text("Preferências").font(TITLE).color(theme::text_on_identity());
-    let list = col()
+    let mut list = col()
         .key("list")
         .w_full()
         .h_full()
@@ -53,27 +54,30 @@ pub fn view(state: &State) -> El {
         ))
         .child(gap())
         .child(setting(
-            "Tamanho das senhas novas",
-            stepper(
-                side,
-                "password-length",
-                "Tamanho das senhas novas",
-                &format::count(settings.password_length, "caractere", "caracteres"),
-                |s, by| {
-                    s.change_length(by);
-                    if let Some(session) = &s.session {
-                        s.settings.password_length = session.options.length;
-                    }
-                    s.save_settings();
-                },
+            "Senhas novas",
+            segmented(
+                "by-words",
+                "Senhas novas",
+                &[(false, "Caracteres"), (true, "Palavras")],
+                options.by_words,
+                |s, on| s.set_defaults(|options| options.by_words = on),
             ),
         ))
-        .child(toggle("new-symbols", "Incluir símbolos", settings.password_symbols, |s| {
-            s.settings.password_symbols ^= true;
-            if let Some(session) = &mut s.session {
-                session.options.symbols = s.settings.password_symbols;
-            }
-        }))
+        .child(setting(
+            "Tamanho das senhas novas",
+            stepper(side, "password-length", "Tamanho das senhas novas", &format::size(&options), |s, by| {
+                s.set_defaults(|options| options.step(by));
+            }),
+        ));
+    if !options.by_words {
+        list = list.child(setting(
+            "Incluir símbolos",
+            switch(side, "new-symbols", "Incluir símbolos", options.symbols, |s, _| {
+                s.set_defaults(|options| options.symbols ^= true);
+            }),
+        ));
+    }
+    list = list
         .child(toggle("real-length", "Mostrar o tamanho real das senhas", settings.show_real_length, |s| {
             s.settings.show_real_length ^= true;
         }))

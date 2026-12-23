@@ -2,7 +2,7 @@ use rune::{Cursor, Cx, Drag, El, Phase, ScrollSpec, Tx, col, el, row, text};
 
 use super::blank;
 use crate::core::model::Kind;
-use crate::ui::components::{Side, Tone, button, cut_key, icon_button, key_cell, key_tip, stepper, switch};
+use crate::ui::components::{Side, Tone, button, cut_key, icon_button, key_cell, key_tip, segmented, stepper, switch};
 use crate::ui::state::{Session, State};
 use crate::ui::theme::{self, BODY, DISPLAY, TITLE};
 use crate::ui::{format, icons};
@@ -23,7 +23,7 @@ pub fn view(session: &Session, cx: &mut Cx<State>) -> El {
             .child(text(label).font(BODY).color(theme::text_on_identity()).a11y_hidden())
     };
     let length = session.generated.chars().count();
-    let cell = key_cell(width, length);
+    let cell = key_cell(width, session.generated.chars().count());
     let tip = el()
         .key("key-tip")
         .absolute(key_tip(width, length) - 16.0, 0.0)
@@ -52,32 +52,60 @@ pub fn view(session: &Session, cx: &mut Cx<State>) -> El {
                 .align_y(rune::Align::Center),
         );
     }
+    let mut characters = row().gap(24.0).center_y();
+    if !options.by_words {
+        characters = characters
+            .child(toggle("lower", "Minúsculas", options.lower, |s| s.options.lower ^= true))
+            .child(toggle("upper", "Maiúsculas", options.upper, |s| s.options.upper ^= true))
+            .child(toggle("digits", "Números", options.digits, |s| s.options.digits ^= true))
+            .child(toggle("symbols", "Símbolos", options.symbols, |s| s.options.symbols ^= true));
+    }
+    let mode = segmented(
+        "by-words",
+        "Tipo de senha",
+        &[(false, "Caracteres"), (true, "Palavras")],
+        options.by_words,
+        |s, on| {
+            if let Some(session) = &mut s.session {
+                session.options.by_words = on;
+            }
+            s.generate();
+        },
+    );
+    let mut key = el().w(width).h(150.0).child(cut_key(width, 150.0, &session.generated));
+    if !options.by_words {
+        key = key.child(tip);
+    }
     let machine = col()
         .key("machine")
-        .child(col().h(150.0).fill(theme::surface_secret()).justify_end().child(letters))
+        .child(
+            col()
+                .h(150.0)
+                .fill(theme::surface_secret())
+                .justify_between()
+                .child(row().px(24.0).pt(16.0).child(mode))
+                .child(letters),
+        )
         .child(
             col()
                 .pt(24.0)
                 .pb(24.0)
                 .gap(24.0)
                 .fill(theme::surface_identity())
-                .child(el().w(width).h(150.0).child(cut_key(width, 150.0, &session.generated)).child(tip))
+                .child(key)
                 .child(
                     row()
                         .key("options")
                         .px(24.0)
                         .gap(24.0)
                         .center_y()
-                        .child(toggle("lower", "Minúsculas", options.lower, |s| s.options.lower ^= true))
-                        .child(toggle("upper", "Maiúsculas", options.upper, |s| s.options.upper ^= true))
-                        .child(toggle("digits", "Números", options.digits, |s| s.options.digits ^= true))
-                        .child(toggle("symbols", "Símbolos", options.symbols, |s| s.options.symbols ^= true))
+                        .child(characters)
                         .child(el().grow(1.0))
                         .child(stepper(
                             Side::Identity,
                             "length",
                             "Tamanho da senha",
-                            &format::count(options.length, "caractere", "caracteres"),
+                            &format::size(&options),
                             |s, by| {
                                 s.change_length(by);
                                 s.generate();

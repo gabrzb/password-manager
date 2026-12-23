@@ -263,6 +263,8 @@ impl State {
             upper: true,
             digits: true,
             symbols: self.settings.password_symbols,
+            by_words: self.settings.password_by_words,
+            words: self.settings.password_words,
         }
     }
 
@@ -284,11 +286,7 @@ impl State {
         let Some(session) = &mut self.session else { return };
         match generator::generate(&session.options) {
             Ok(password) => {
-                let old = std::mem::replace(&mut session.generated, password);
-                if !old.is_empty() {
-                    session.previous.insert(0, (old, Timestamp::now()));
-                    session.previous.truncate(KEPT_PASSWORDS);
-                }
+                session.keep_generated(password);
             }
             Err(e) => self.fail(e.to_string()),
         }
@@ -352,6 +350,15 @@ impl Session {
         }
         self.problems = health::problems(&self.items, &self.strength);
         Ok(())
+    }
+
+    /// The generated password being replaced joins the previous ones.
+    fn keep_generated(&mut self, new: Zeroizing<String>) {
+        let old = std::mem::replace(&mut self.generated, new);
+        if !old.is_empty() {
+            self.previous.insert(0, (old, Timestamp::now()));
+            self.previous.truncate(KEPT_PASSWORDS);
+        }
     }
 
     pub fn close_entry(&mut self) {
@@ -446,9 +453,24 @@ impl State {
 
     pub fn change_length(&mut self, by: i32) {
         if let Some(session) = &mut self.session {
-            let length = session.options.length.saturating_add_signed(by as isize);
-            session.options.length = length.clamp(generator::MIN_LENGTH, generator::MAX_LENGTH);
+            session.options.step(by);
         }
+    }
+
+    /// Changes how new passwords are made, here and in the generator.
+    pub fn set_defaults(&mut self, change: impl FnOnce(&mut Options)) {
+        let mut options = self.default_options();
+        change(&mut options);
+        self.settings.password_length = options.length;
+        self.settings.password_symbols = options.symbols;
+        self.settings.password_by_words = options.by_words;
+        self.settings.password_words = options.words;
+        if let Some(session) = &mut self.session {
+            session.options = options;
+            // The generator page then opens with a password of the new kind.
+            session.keep_generated(Zeroizing::default());
+        }
+        self.save_settings();
     }
 
     pub fn read_start(&mut self) {

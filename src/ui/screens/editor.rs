@@ -145,17 +145,17 @@ fn options(session: &Session) -> El {
             }))
             .child(text(label).font(BODY).color(theme::text_on_secret()).a11y_hidden())
     };
-    row()
+    let mut all = row()
         .key("options")
         .gap(24.0)
         .center_y()
-        .child(stepper(
-            side,
-            "length",
-            "Tamanho da senha gerada",
-            &format::count(options.length, "caractere", "caracteres"),
-            |s, by| s.change_length(by),
-        ))
-        .child(toggle("digits", "Números", options.digits, |s| s.options.digits ^= true))
-        .child(toggle("symbols", "Símbolos", options.symbols, |s| s.options.symbols ^= true))
+        .flex_wrap()
+        .child(stepper(side, "length", "Tamanho da senha gerada", &format::size(&options), |s, by| s.change_length(by)))
+        .child(toggle("by-words", "Palavras", options.by_words, |s| s.options.by_words ^= true));
+    if !options.by_words {
+        all = all
+            .child(toggle("digits", "Números", options.digits, |s| s.options.digits ^= true))
+            .child(toggle("symbols", "Símbolos", options.symbols, |s| s.options.symbols ^= true));
+    }
+    all
 }
