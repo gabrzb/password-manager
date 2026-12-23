@@ -7,7 +7,7 @@ use zeroize::Zeroizing;
 
 use super::editor::Editor;
 use super::state::{Form, Screen, Session, State, fresh_id};
-use crate::core::crypto;
+use crate::core::{crypto, keyfile};
 use crate::core::model::{Item, Kind};
 use crate::core::vault::{Error, Vault};
 
@@ -33,18 +33,31 @@ impl State {
         if self.busy || self.form.password.text.is_empty() || self.seconds_to_retry() > 0 {
             return;
         }
+        let key_file = self.needs_key_file.then(|| self.key_file()).flatten();
+        if self.needs_key_file && key_file.is_none() {
+            return self.fail(Error::NeedsKeyFile.to_string());
+        }
         let password = Zeroizing::new(self.form.password.text.clone());
         let (path, options) = (self.path.clone(), self.default_options());
         self.busy = true;
         self.notice = None;
         self.run(
-            move || (Vault::open(&path, &password).and_then(|vault| Session::load(vault, options)), path),
-            |state, (result, path), tx| {
+            move || {
+                let open = || {
+                    let key = key_file.as_deref().map(keyfile::read).transpose()?;
+                    Session::load(Vault::open_with(&path, &password, key)?, options)
+                };
+                (open(), path, key_file)
+            },
+            |state, (result, path, key_file), tx| {
                 // The user may have gone back and picked another vault meanwhile.
                 if state.screen != Screen::Login || state.path != path {
                     return;
                 }
                 state.busy = false;
+                if result.is_ok() {
+                    state.settings.remember(&path).key_file = key_file;
+                }
                 match result {
                     Ok(session) if state.still.get() => state.enter(session),
                     Ok(session) => {

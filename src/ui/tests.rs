@@ -5,6 +5,7 @@ use jiff::{SignedDuration, Timestamp};
 use rune::{Env, Key, KeyEvent, Mods, Runtime, TextEdit};
 use zeroize::Zeroizing;
 
+use super::dialog::Dialog;
 use super::state::{Page, Screen, State};
 use super::{demo, screens, spec, view};
 use crate::core::model::{Content, Item, Kind};
@@ -336,7 +337,7 @@ fn changes_the_master_password_and_restores_an_old_backup() {
     assert!(Vault::open(&path, OTHER).is_ok() && Vault::open(&path, PASSWORD).is_err());
 
     app.rt.update(move |s, _| {
-        s.ask(super::dialog::Dialog::Restore(backup));
+        s.ask_restore(backup);
         s.form.password = TextEdit::new(PASSWORD).secure();
     });
     app.frame();
@@ -769,6 +770,58 @@ fn a_two_factor_key_is_checked_saved_and_shows_its_code() {
     assert!(app.notice().starts_with("Código copiado"));
     let on_disk = Vault::open(&app.state().path, PASSWORD).unwrap().items().unwrap();
     assert!(on_disk.iter().any(|(_, item)| matches!(item, Item::Entry(entry) if entry.content.totp().is_some())));
+}
+
+#[test]
+fn a_key_file_guards_the_vault_until_it_is_dropped() {
+    let mut app = App::open(demo::items());
+    let key = app.dir.0.join("casa.key");
+    let dialog = |app: &mut App, on: bool, password: &'static str| {
+        let key = key.clone();
+        app.rt.update(move |s, _| {
+            s.ask(if on { Dialog::AddKeyFile } else { Dialog::RemoveKeyFile });
+            s.form.password = TextEdit::new(password).secure();
+            if on { s.add_key_file(key) } else { s.remove_key_file() }
+        });
+        app.settle();
+        (app.state().dialog.is_some(), app.state().session.as_ref().unwrap().has_key_file, key_exists(app))
+    };
+    fn key_exists(app: &App) -> bool {
+        app.dir.0.join("casa.key").exists()
+    }
+    // A wrong password changes nothing and leaves no useless file behind.
+    assert_eq!(dialog(&mut app, true, OTHER), (true, false, false));
+    assert_eq!(dialog(&mut app, true, PASSWORD), (false, true, true));
+
+    let enter = |app: &mut App| {
+        app.type_into("password", PASSWORD);
+        app.press(Key::Enter);
+        app.settle();
+        app.state().session.is_some()
+    };
+    app.click("lock");
+    assert!(app.rt.find("key-file").is_some());
+    let moved = app.dir.0.join("moved.key");
+    fs::rename(&key, &moved).unwrap();
+    assert!(!enter(&mut app));
+    assert!(app.notice().starts_with("Arquivo-chave indisponível"), "{}", app.notice());
+    let chosen = moved.clone();
+    app.rt.update(move |s, tx| {
+        s.form.password.clear();
+        s.form.key_file = Some(chosen);
+        tx.animated();
+    });
+    app.frame();
+    assert!(enter(&mut app));
+    assert_eq!(Settings::load(&app.dir.0.join("settings.json")).vaults[0].key_file, Some(moved));
+
+    // The stick may be gone by now: the open vault still knows its key.
+    fs::remove_file(app.dir.0.join("moved.key")).unwrap();
+    assert_eq!(dialog(&mut app, false, OTHER), (true, true, false));
+    assert_eq!(dialog(&mut app, false, PASSWORD), (false, false, false));
+    app.click("lock");
+    assert!(app.rt.find("key-file").is_none());
+    assert!(enter(&mut app));
 }
 
 #[test]

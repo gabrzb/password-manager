@@ -31,6 +31,7 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+#[derive(Clone)]
 pub struct Key(Zeroizing<[u8; 32]>);
 
 impl Key {
@@ -82,8 +83,8 @@ pub fn random_bytes<const N: usize>() -> Result<[u8; N], Error> {
     Ok(bytes)
 }
 
-/// Slow by design: call it off the UI thread.
-pub fn derive_key(password: &str, salt: &[u8; SALT_LEN], cost: Cost) -> Result<Key, Error> {
+/// Slow by design: call it off the UI thread. `file` is the key file, when the vault asks for one.
+pub fn derive_key(password: &str, salt: &[u8; SALT_LEN], cost: Cost, file: Option<&Key>) -> Result<Key, Error> {
     let params = cost.params()?;
     // Keyboards may send "ã" as one or two code points; both must open the vault.
     let mut normalized = Zeroizing::new(String::with_capacity(password.len() * 3));
@@ -94,8 +95,8 @@ pub fn derive_key(password: &str, salt: &[u8; SALT_LEN], cost: Cost) -> Result<K
     memory.resize(params.block_count(), Block::new());
 
     let mut key = Zeroizing::new([0; 32]);
-    let result = Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
-        .hash_password_into_with_memory(normalized.as_bytes(), salt, &mut *key, &mut memory);
+    let result = Argon2::new_with_secret(file.map_or(&[], Key::as_bytes), Algorithm::Argon2id, Version::V0x13, params)
+        .and_then(|argon| argon.hash_password_into_with_memory(normalized.as_bytes(), salt, &mut *key, &mut memory));
     memory.iter_mut().for_each(Zeroize::zeroize);
     result.map_err(|_| Error::InvalidCost)?;
     Ok(Key(key))
@@ -178,12 +179,23 @@ mod tests {
     #[test]
     fn composed_and_decomposed_accents_derive_the_same_key() {
         let salt = [7; SALT_LEN];
-        let composed = derive_key("cora\u{e7}\u{e3}o", &salt, LIGHT).unwrap();
-        let decomposed = derive_key("corac\u{327}a\u{303}o", &salt, LIGHT).unwrap();
+        let composed = derive_key("cora\u{e7}\u{e3}o", &salt, LIGHT, None).unwrap();
+        let decomposed = derive_key("corac\u{327}a\u{303}o", &salt, LIGHT, None).unwrap();
         assert!(composed.as_bytes() == decomposed.as_bytes());
-        assert!(composed.as_bytes() != derive_key("coracao", &salt, LIGHT).unwrap().as_bytes());
-        let other_salt = derive_key("cora\u{e7}\u{e3}o", &[8; SALT_LEN], LIGHT).unwrap();
+        assert!(composed.as_bytes() != derive_key("coracao", &salt, LIGHT, None).unwrap().as_bytes());
+        let other_salt = derive_key("cora\u{e7}\u{e3}o", &[8; SALT_LEN], LIGHT, None).unwrap();
         assert!(composed.as_bytes() != other_salt.as_bytes());
+    }
+
+    #[test]
+    fn without_a_key_file_the_key_is_plain_argon2id() {
+        let mut plain = [0; 32];
+        Argon2::new(Algorithm::Argon2id, Version::V0x13, LIGHT.params().unwrap())
+            .hash_password_into(b"senha", &[7; SALT_LEN], &mut plain)
+            .unwrap();
+        let derive = |file: Option<&Key>| derive_key("senha", &[7; SALT_LEN], LIGHT, file).unwrap();
+        assert!(derive(None).as_bytes() == plain);
+        assert!(derive(Some(&Key::random().unwrap())).as_bytes() != plain);
     }
 
     #[test]
@@ -195,7 +207,7 @@ mod tests {
             Cost { passes: 0, ..LIGHT },
             Cost { lanes: 1000, ..LIGHT },
         ] {
-            assert_eq!(derive_key("x", &[0; SALT_LEN], cost).err(), Some(Error::InvalidCost));
+            assert_eq!(derive_key("x", &[0; SALT_LEN], cost, None).err(), Some(Error::InvalidCost));
         }
     }
 

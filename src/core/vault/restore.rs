@@ -5,10 +5,17 @@ use jiff::Timestamp;
 
 use super::backup::file_name;
 use super::partial::PartialFile;
+use crate::core::crypto::Key;
 use super::{Error, Meta, check_integrity, connect_read_only, read_items};
 
 /// Replaces the vault at `target`, which must not be open. Returns where the previous file was kept.
-pub fn restore(backup: &Path, password: &str, target: &Path, now: Timestamp) -> Result<Option<PathBuf>, Error> {
+pub fn restore(
+    backup: &Path,
+    password: &str,
+    key_file: Option<&Key>,
+    target: &Path,
+    now: Timestamp,
+) -> Result<Option<PathBuf>, Error> {
     let partial = PartialFile::copy_of(backup, target)?;
     let copy = connect_read_only(partial.path())?;
     let meta = Meta::read(&copy)?;
@@ -16,7 +23,7 @@ pub fn restore(backup: &Path, password: &str, target: &Path, now: Timestamp) -> 
     if connect_read_only(target).and_then(|c| Meta::read(&c)).is_ok_and(|m| m.vault_id != meta.vault_id) {
         return Err(Error::OtherVault);
     }
-    let key = meta.unlock(password)?;
+    let key = meta.unlock(password, key_file)?;
     check_integrity(&copy)?;
     read_items(&copy, &key)?;
     drop(copy);
@@ -76,7 +83,7 @@ mod tests {
         vault.apply(&[(new_id(), login("B", "two"))], &[saved[0].0]).unwrap();
         let newer = vault.items().unwrap();
 
-        let previous = restore(&backup, PASSWORD, &dir.vault(), NOW).unwrap().unwrap();
+        let previous = restore(&backup, PASSWORD, None, &dir.vault(), NOW).unwrap().unwrap();
         assert!(Vault::open(&dir.vault(), PASSWORD).unwrap().items().unwrap() == saved);
         assert!(Vault::open(&previous, PASSWORD).unwrap().items().unwrap() == newer);
         assert!(matches!(vault.apply(&[], &[]), Err(Error::ChangedOutside)));
@@ -90,11 +97,11 @@ mod tests {
         vault.change_password_with(PASSWORD, OTHER, LIGHT).unwrap();
         let before = fs::read(dir.vault()).unwrap();
         assert!(matches!(
-            restore(&backup, OTHER, &dir.vault(), NOW),
+            restore(&backup, OTHER, None, &dir.vault(), NOW),
             Err(Error::Crypto(crypto::Error::Unopened))
         ));
         assert!(fs::read(dir.vault()).unwrap() == before);
-        restore(&backup, PASSWORD, &dir.vault(), NOW).unwrap();
+        restore(&backup, PASSWORD, None, &dir.vault(), NOW).unwrap();
         assert!(Vault::open(&dir.vault(), PASSWORD).is_ok());
     }
 
@@ -106,15 +113,15 @@ mod tests {
         let before = fs::read(dir.vault()).unwrap();
         let bytes = fs::read(&backup).unwrap();
 
-        assert!(matches!(restore(&foreign, PASSWORD, &dir.vault(), NOW), Err(Error::OtherVault)));
+        assert!(matches!(restore(&foreign, PASSWORD, None, &dir.vault(), NOW), Err(Error::OtherVault)));
         for len in [0, 100, 4096, bytes.len() / 2, bytes.len() - 1] {
             fs::write(&backup, &bytes[..len]).unwrap();
-            assert!(restore(&backup, PASSWORD, &dir.vault(), NOW).is_err(), "cut at {len}");
+            assert!(restore(&backup, PASSWORD, None, &dir.vault(), NOW).is_err(), "cut at {len}");
         }
         fs::write(&backup, &bytes).unwrap();
         rusqlite::Connection::open(&backup).unwrap()
             .execute_batch("UPDATE items SET data = zeroblob(300)").unwrap();
-        assert!(restore(&backup, PASSWORD, &dir.vault(), NOW).is_err());
+        assert!(restore(&backup, PASSWORD, None, &dir.vault(), NOW).is_err());
 
         assert!(fs::read(dir.vault()).unwrap() == before);
         assert_eq!(files(&dir), 2);
@@ -127,13 +134,13 @@ mod tests {
         drop(vault);
         fs::write(dir.vault(), "junk").unwrap();
         fs::write(journal(&dir.vault()), "stale").unwrap();
-        let previous = restore(&backup, PASSWORD, &dir.vault(), NOW).unwrap().unwrap();
+        let previous = restore(&backup, PASSWORD, None, &dir.vault(), NOW).unwrap().unwrap();
         assert_eq!(fs::read(&previous).unwrap(), b"junk");
         assert_eq!(fs::read(journal(&previous)).unwrap(), b"stale");
         assert!(!journal(&dir.vault()).exists());
 
         fs::remove_file(dir.vault()).unwrap();
-        assert_eq!(restore(&backup, PASSWORD, &dir.vault(), NOW).unwrap(), None);
+        assert_eq!(restore(&backup, PASSWORD, None, &dir.vault(), NOW).unwrap(), None);
         assert!(Vault::open(&dir.vault(), PASSWORD).is_ok());
     }
 
@@ -141,7 +148,7 @@ mod tests {
     fn the_kept_vault_is_not_listed_as_a_backup() {
         let dir = TempDir::new();
         let (vault, backup) = backed_up(&dir);
-        restore(&backup, PASSWORD, &dir.vault(), NOW).unwrap();
+        restore(&backup, PASSWORD, None, &dir.vault(), NOW).unwrap();
         assert_eq!(vault.backups(&dir.0).unwrap().len(), 1);
     }
 }

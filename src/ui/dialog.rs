@@ -11,8 +11,10 @@ use super::editor::Editor;
 use super::format;
 use super::state::{Page, Screen, State, fresh_id};
 use crate::core::import::{self, Plan};
+use crate::core::keyfile;
 use crate::core::model::{Entry, Id, Item, Kind};
 use crate::core::vault::restore::restore;
+use crate::core::vault::{Error, Vault};
 
 const LARGEST_CSV: u64 = 64 * 1024 * 1024;
 
@@ -27,7 +29,9 @@ pub enum Dialog {
     MoveTo(Kind),
     ChangePassword,
     Import(Plan),
-    Restore(PathBuf),
+    AddKeyFile,
+    RemoveKeyFile,
+    Restore { backup: PathBuf, needs_key_file: bool },
     DeleteVault,
     Discard(Screen),
 }
@@ -37,6 +41,11 @@ impl State {
         self.form = Default::default();
         self.notice = None;
         self.dialog = Some(dialog);
+    }
+
+    pub fn ask_restore(&mut self, backup: PathBuf) {
+        let needs_key_file = Vault::needs_key_file(&backup).unwrap_or(false);
+        self.ask(Dialog::Restore { backup, needs_key_file });
     }
 
     /// Leaves the current page, asking first when the editor holds unsaved work.
@@ -102,7 +111,9 @@ impl State {
                 }
             }
             Dialog::ChangePassword => self.change_password(),
-            Dialog::Restore(backup) => self.restore(backup),
+            Dialog::AddKeyFile => self.choose_new_key_file(tx),
+            Dialog::RemoveKeyFile => self.remove_key_file(),
+            Dialog::Restore { backup, needs_key_file } => self.restore(backup, needs_key_file),
             Dialog::DeleteVault => self.delete_vault(),
             Dialog::MoveTo(_) => {}
         }
@@ -230,18 +241,30 @@ impl State {
         );
     }
 
-    fn restore(&mut self, backup: PathBuf) {
+    fn restore(&mut self, backup: PathBuf, needs_key_file: bool) {
         let password = Zeroizing::new(self.form.password.text.clone());
         let target = self.path.clone();
-        self.dialog = Some(Dialog::Restore(backup.clone()));
+        let chosen = self.form.key_file.clone();
+        let Some(vault) = self.session.as_ref().map(|session| session.vault.clone()) else { return };
+        self.dialog = Some(Dialog::Restore { backup: backup.clone(), needs_key_file });
         self.notice = None;
         self.busy = true;
         self.run(
-            move || restore(&backup, &password, &target, Timestamp::now()),
-            |state, result, tx| {
+            move || {
+                let key = match &chosen {
+                    Some(path) => Some(keyfile::read(path)?),
+                    None => vault.lock().unwrap_or_else(|e| e.into_inner()).key_file().cloned(),
+                };
+                Ok((restore(&backup, &password, key.as_ref(), &target, Timestamp::now())?, chosen))
+            },
+            |state, result: Result<_, Error>, tx| {
                 state.busy = false;
                 match result {
-                    Ok(kept) => {
+                    Ok((kept, chosen)) => {
+                        if chosen.is_some() {
+                            state.settings.remember(&state.path).key_file = chosen;
+                            state.save_settings();
+                        }
                         // The open session belongs to the file that was just replaced.
                         state.close_session(tx);
                         state.tell(match kept {

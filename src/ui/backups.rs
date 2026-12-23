@@ -105,7 +105,7 @@ impl State {
     }
 
     /// The session a finished job belongs to, unless it was locked meanwhile.
-    fn same_session(&mut self, vault: &Arc<Mutex<Vault>>) -> Option<&mut Session> {
+    pub fn same_session(&mut self, vault: &Arc<Mutex<Vault>>) -> Option<&mut Session> {
         self.session.as_mut().filter(|session| Arc::ptr_eq(&session.vault, vault))
     }
 

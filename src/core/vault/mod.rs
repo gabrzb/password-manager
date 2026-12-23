@@ -16,6 +16,8 @@ use crate::core::model::{Id, Item};
 /// "Lacr" in ASCII.
 const APPLICATION_ID: i32 = 0x4C61_6372;
 const FORMAT: i32 = 1;
+/// The same file, opened with a key file besides the password.
+const FORMAT_WITH_KEY_FILE: i32 = 2;
 
 #[derive(Debug)]
 pub enum Error {
@@ -28,6 +30,9 @@ pub enum Error {
     ChangedOutside,
     OtherVault,
     BadCopy,
+    NeedsKeyFile,
+    KeyFileUnavailable(io::Error),
+    NotAKeyFile,
 }
 
 impl fmt::Display for Error {
@@ -42,6 +47,9 @@ impl fmt::Display for Error {
             Error::ChangedOutside => f.write_str("O arquivo mudou fora do Lacre. Abra o cofre de novo"),
             Error::OtherVault => f.write_str("Este backup é de outro cofre"),
             Error::BadCopy => f.write_str("A cópia saiu diferente do cofre e foi descartada"),
+            Error::NeedsKeyFile => f.write_str("Este cofre também pede o arquivo-chave. Escolha o arquivo"),
+            Error::KeyFileUnavailable(e) => write!(f, "Arquivo-chave indisponível. Conecte o pendrive ou escolha o arquivo: {e}"),
+            Error::NotAKeyFile => f.write_str("Este arquivo não é um arquivo-chave do Lacre ou está danificado"),
         }
     }
 }
@@ -100,6 +108,7 @@ impl Fingerprint {
 pub struct Vault {
     connection: Connection,
     key: Key,
+    key_file: Option<Key>,
     path: PathBuf,
     fingerprint: Fingerprint,
 }
@@ -125,7 +134,6 @@ impl Vault {
         let key = Key::random()?;
         let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.pragma_update(None, "application_id", APPLICATION_ID)?;
-        tx.pragma_update(None, "user_version", FORMAT)?;
         tx.execute_batch(
             "CREATE TABLE meta (
                  id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -138,17 +146,32 @@ impl Vault {
              ) STRICT;
              CREATE TABLE items (id BLOB PRIMARY KEY, data BLOB NOT NULL) STRICT, WITHOUT ROWID;",
         )?;
-        store_key(&tx, &crypto::random_bytes()?, &key, password, cost)?;
+        store_key(&tx, &crypto::random_bytes()?, &key, password, None, cost)?;
         tx.commit()?;
-        Ok(Vault { connection, key, fingerprint: Fingerprint::of(path)?, path: path.into() })
+        Ok(Vault { connection, key, key_file: None, fingerprint: Fingerprint::of(path)?, path: path.into() })
+    }
+
+    /// Reads only the header, so it needs no password.
+    pub fn needs_key_file(path: &Path) -> Result<bool, Error> {
+        Ok(Meta::read(&connect_read_only(path)?)?.needs_key_file)
     }
 
     pub fn open(path: &Path, password: &str) -> Result<Self, Error> {
+        Self::open_with(path, password, None)
+    }
+
+    pub fn open_with(path: &Path, password: &str, key_file: Option<Key>) -> Result<Self, Error> {
         // Taken before reading, so a change during opening is caught by the first write.
         let fingerprint = Fingerprint::of(path)?;
         let connection = connect(path)?;
-        let key = Meta::read(&connection)?.unlock(password)?;
-        Ok(Vault { connection, key, path: path.into(), fingerprint })
+        let meta = Meta::read(&connection)?;
+        let key = meta.unlock(password, key_file.as_ref())?;
+        let key_file = key_file.filter(|_| meta.needs_key_file);
+        Ok(Vault { connection, key, key_file, path: path.into(), fingerprint })
+    }
+
+    pub fn key_file(&self) -> Option<&Key> {
+        self.key_file.as_ref()
     }
 
     /// Fails if any item was tampered with, rather than hiding it.
@@ -181,8 +204,17 @@ impl Vault {
         if !crypto::is_strong(new) {
             return Err(Error::WeakPassword);
         }
+        self.rekey(current, new, self.key_file.clone(), cost)
+    }
+
+    /// From now on the vault asks for `key_file` besides the password, or for the password alone.
+    pub fn set_key_file(&mut self, password: &str, key_file: Option<Key>) -> Result<(), Error> {
+        self.rekey(password, password, key_file, Meta::read(&self.connection)?.cost)
+    }
+
+    fn rekey(&mut self, current: &str, new: &str, key_file: Option<Key>, cost: Cost) -> Result<(), Error> {
         let meta = Meta::read(&self.connection)?;
-        meta.unlock(current)?;
+        meta.unlock(current, self.key_file.as_ref())?;
         let key = Key::random()?;
         let items = self.items()?;
         let tx = self.connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -191,9 +223,10 @@ impl Vault {
             let data = crypto::encrypt(&key, &item_context(id), &item.to_bytes())?;
             tx.execute("UPDATE items SET data = ?2 WHERE id = ?1", params![id, data])?;
         }
-        store_key(&tx, &meta.vault_id, &key, new, cost)?;
+        store_key(&tx, &meta.vault_id, &key, new, key_file.as_ref(), cost)?;
         tx.commit()?;
         self.key = key;
+        self.key_file = key_file;
         self.fingerprint = Fingerprint::of(&self.path)?;
         Ok(())
     }
@@ -226,6 +259,7 @@ fn check_integrity(connection: &Connection) -> Result<(), Error> {
 /// The unencrypted header. Two files with equal headers share the same data key.
 #[derive(PartialEq)]
 struct Meta {
+    needs_key_file: bool,
     vault_id: Id,
     salt: [u8; SALT_LEN],
     cost: Cost,
@@ -239,12 +273,15 @@ impl Meta {
             return Err(Error::NotAVault);
         }
         let format: i32 = connection.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if format != FORMAT {
-            return Err(Error::NewerFormat);
-        }
+        let needs_key_file = match format {
+            FORMAT => false,
+            FORMAT_WITH_KEY_FILE => true,
+            _ => return Err(Error::NewerFormat),
+        };
         let sql = "SELECT vault_id, salt, memory_kib, passes, lanes, key FROM meta";
         Ok(connection.query_row(sql, [], |r| {
             Ok(Meta {
+                needs_key_file,
                 vault_id: r.get(0)?,
                 salt: r.get(1)?,
                 cost: Cost { memory_kib: r.get(2)?, passes: r.get(3)?, lanes: r.get(4)? },
@@ -253,15 +290,27 @@ impl Meta {
         })?)
     }
 
-    fn unlock(&self, password: &str) -> Result<Key, Error> {
-        let master = crypto::derive_key(password, &self.salt, self.cost)?;
+    fn unlock(&self, password: &str, key_file: Option<&Key>) -> Result<Key, Error> {
+        let key_file = key_file.filter(|_| self.needs_key_file);
+        if self.needs_key_file && key_file.is_none() {
+            return Err(Error::NeedsKeyFile);
+        }
+        let master = crypto::derive_key(password, &self.salt, self.cost, key_file)?;
         Ok(Key::from_slice(&crypto::decrypt(&master, &key_context(&self.vault_id), &self.key)?)?)
     }
 }
 
-fn store_key(tx: &Transaction, vault_id: &Id, key: &Key, password: &str, cost: Cost) -> Result<(), Error> {
+fn store_key(
+    tx: &Transaction,
+    vault_id: &Id,
+    key: &Key,
+    password: &str,
+    key_file: Option<&Key>,
+    cost: Cost,
+) -> Result<(), Error> {
     let salt: [u8; SALT_LEN] = crypto::random_bytes()?;
-    let master = crypto::derive_key(password, &salt, cost)?;
+    let master = crypto::derive_key(password, &salt, cost, key_file)?;
+    tx.pragma_update(None, "user_version", if key_file.is_some() { FORMAT_WITH_KEY_FILE } else { FORMAT })?;
     let sealed = crypto::encrypt(&master, &key_context(vault_id), key.as_bytes())?;
     tx.execute(
         "INSERT OR REPLACE INTO meta (id, vault_id, salt, memory_kib, passes, lanes, key)
@@ -375,6 +424,8 @@ mod tests {
         fs::remove_file(&path).unwrap();
         Vault::create_with(&path, PASSWORD, LIGHT).unwrap();
         tamper(&path, "PRAGMA user_version = 2");
+        assert!(matches!(Vault::open(&path, PASSWORD), Err(Error::NeedsKeyFile)));
+        tamper(&path, "PRAGMA user_version = 3");
         assert!(matches!(Vault::open(&path, PASSWORD), Err(Error::NewerFormat)));
     }
 
@@ -461,6 +512,34 @@ mod tests {
         assert!(sorted(&vault) == items[1..]);
         vault.key = old_key;
         assert!(vault.items().is_err());
+    }
+
+    #[test]
+    fn a_key_file_is_asked_for_kept_on_password_change_and_dropped() {
+        let unopened = |result: Result<Vault, Error>| matches!(result, Err(Error::Crypto(crypto::Error::Unopened)));
+        let dir = TempDir::new();
+        let path = dir.vault();
+        let mut vault = Vault::create_with(&path, PASSWORD, LIGHT).unwrap();
+        vault.apply(&[(new_id(), login("A", "one"))], &[]).unwrap();
+        let items = sorted(&vault);
+        let (file, wrong) = (Key::random().unwrap(), Key::random().unwrap());
+
+        assert!(vault.set_key_file(OTHER, Some(file.clone())).is_err());
+        assert!(!Vault::needs_key_file(&path).unwrap());
+        vault.set_key_file(PASSWORD, Some(file.clone())).unwrap();
+        assert!(Vault::needs_key_file(&path).unwrap());
+        assert!(matches!(Vault::open(&path, PASSWORD), Err(Error::NeedsKeyFile)));
+        assert!(unopened(Vault::open_with(&path, PASSWORD, Some(wrong))));
+        assert!(unopened(Vault::open_with(&path, OTHER, Some(file.clone()))));
+
+        vault.change_password_with(PASSWORD, OTHER, LIGHT).unwrap();
+        drop(vault);
+        let mut vault = Vault::open_with(&path, OTHER, Some(file.clone())).unwrap();
+        assert!(sorted(&vault) == items);
+        vault.set_key_file(OTHER, None).unwrap();
+        drop(vault);
+        assert!(sorted(&Vault::open(&path, OTHER).unwrap()) == items);
+        assert!(Vault::open_with(&path, OTHER, Some(file)).unwrap().key_file().is_none());
     }
 
     #[test]

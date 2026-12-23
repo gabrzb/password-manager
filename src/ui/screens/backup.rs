@@ -6,7 +6,6 @@ use super::{actions, backdrop, bar, empty, gap, opened, setting};
 use crate::core::vault::backup::{Backup, State as Copy};
 use crate::core::vault::retention::Keep;
 use crate::ui::components::{Side, Tone, button, closed_secret, disabled, filling_secret, name_side, search_field, segmented, split, stepper, switch};
-use crate::ui::dialog::Dialog;
 use crate::ui::state::{BACKUP_CELLS, Session, State};
 use crate::ui::theme::{self, BODY};
 use crate::ui::{format, icons};
@@ -105,7 +104,7 @@ pub fn view(state: &State, session: &Session) -> El {
 fn copy_row(backup: &Backup, when: &str) -> El {
     let (detail, usable) = match backup.state {
         Copy::Intact { entries } => (format::count(entries, "registro", "registros"), true),
-        Copy::OtherPassword => ("Aberto com outra senha".into(), true),
+        Copy::OtherPassword => ("Proteção antiga".into(), true),
         Copy::Corrupt => ("Arquivo corrompido".into(), false),
     };
     let ink = theme::text_on_secret();
@@ -126,7 +125,7 @@ fn copy_row(backup: &Backup, when: &str) -> El {
             button(Tone::QuietOnSecret, "restore", None, "Restaurar")
                 .label(format!("Restaurar {when}"))
                 .on_press(move |s: &mut State, tx: &mut Tx| {
-                    s.ask(Dialog::Restore(path.clone()));
+                    s.ask_restore(path.clone());
                     tx.focus_when_shown("dialog-password", false);
                 }),
         );
