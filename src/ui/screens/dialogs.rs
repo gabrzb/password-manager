@@ -100,8 +100,35 @@ pub fn view(state: &State, session: &Session, dialog: &Dialog) -> El {
             lines.push("O CSV guarda as senhas abertas. Apague o arquivo depois de importar.".into());
             ("Importar senhas?".into(), lines.join("\n"), if plan.new == 0 { "" } else { "Importar" })
         }
-        Dialog::Restore(_) => {
+        Dialog::AddKeyFile => {
+            fields.push(current());
+            (
+                "Exigir um arquivo-chave?".into(),
+                "Além da senha, o cofre passa a pedir um arquivo. Sem ele, nem a senha certa abre o cofre, e não existe recuperação. Guarde em um pendrive, longe do cofre, e faça uma cópia em outro lugar seguro.\nOs backups que já existem continuam abrindo só com a senha.".into(),
+                if state.busy { "Ligando" } else { "Escolher onde guardar" },
+            )
+        }
+        Dialog::RemoveKeyFile => {
+            fields.push(current());
+            (
+                "Deixar de exigir o arquivo-chave?".into(),
+                "O cofre volta a abrir só com a senha. Guarde o arquivo: os backups feitos até agora com ele ainda o pedem.".into(),
+                if state.busy { "Desligando" } else { "Desligar" },
+            )
+        }
+        Dialog::Restore { needs_key_file, .. } => {
             fields.push(password_field("dialog-password", "Senha do backup", &form.password, |s| &mut s.form.password));
+            if *needs_key_file {
+                let name = match &form.key_file {
+                    Some(path) => format::file_name(path),
+                    None if session.has_key_file => "O mesmo deste cofre".into(),
+                    None => "Nenhum escolhido".into(),
+                };
+                let choose = button(Tone::QuietOnSecret, "dialog-key-file", None, "Escolher arquivo")
+                    .on_press(|s: &mut State, tx: &mut Tx| s.choose_key_file(tx));
+                let name = text(name).font(BODY).color(theme::text_on_secret()).truncate().shrink();
+                fields.push(labeled(Side::Secret, "Arquivo-chave", row().gap(12.0).center_y().child(choose).child(name)));
+            }
             (
                 "Restaurar este backup?".into(),
                 "O cofre volta a ser como era na data da cópia. O cofre atual é guardado em um arquivo ao lado.".into(),

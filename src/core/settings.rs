@@ -73,6 +73,8 @@ pub struct KnownVault {
     /// Local time, 0 to 23.
     pub backup_hour: i8,
     pub backup_keep: Keep,
+    /// Where the key file was last found. Its path is not a secret; its content is.
+    pub key_file: Option<PathBuf>,
 }
 
 impl Default for KnownVault {
@@ -83,6 +85,7 @@ impl Default for KnownVault {
             automatic_backup: false,
             backup_hour: 9,
             backup_keep: Keep::Year,
+            key_file: None,
         }
     }
 }

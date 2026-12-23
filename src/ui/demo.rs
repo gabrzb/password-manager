@@ -77,6 +77,18 @@ pub static SCENES: &[(&str, fn(&mut State))] = &[
         s.session = None;
         s.show(Screen::Login);
     }),
+    ("key-file", |s| {
+        open_on_disk(s);
+        let vault = s.session.take().unwrap().vault;
+        let key = crate::core::crypto::Key::random().unwrap();
+        vault.lock().unwrap().set_key_file(PASSWORD, Some(key)).unwrap();
+        s.settings.remember(&s.path.clone()).key_file = Some("/run/media/marina/Pendrive/Casa Aroeira.key".into());
+        s.show(Screen::Login);
+    }),
+    ("add-key-file", |s| {
+        open(s, Page::Security);
+        s.ask(super::dialog::Dialog::AddKeyFile);
+    }),
     ("backingup", |s| {
         open_on_disk(s);
         s.show(Screen::Page(Page::Backup));

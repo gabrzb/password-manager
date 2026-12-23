@@ -54,6 +54,14 @@ pub fn view(state: &State, session: &Session, _: &mut Cx<State>) -> El {
                     tx.focus_when_shown("dialog-password", false);
                 }),
         ))
+        .child(setting("Arquivo-chave", {
+            let on = session.has_key_file;
+            let label = if on { "Deixar de exigir" } else { "Exigir um arquivo" };
+            button(Tone::QuietOnSecret, "key-file", None, label).on_press(move |s: &mut State, tx: &mut Tx| {
+                s.ask(if on { Dialog::RemoveKeyFile } else { Dialog::AddKeyFile });
+                tx.focus_when_shown("dialog-password", false);
+            })
+        }))
         .child(setting(
             "Bloquear sem uso",
             segmented(

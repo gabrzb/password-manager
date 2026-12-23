@@ -11,10 +11,11 @@ pub fn view(state: &State, cx: &mut Cx<State>) -> El {
     let typed = state.form.password.text.chars().count();
     let failed = state.login_failed && typed == 0;
     let wait = state.seconds_to_retry();
+    let wrong = if state.needs_key_file { "Senha ou arquivo-chave incorreto" } else { "Senha incorreta" };
     let message = if wait > 0 {
-        format!("Senha incorreta. Espere {} para tentar de novo.", format::count(wait as usize, "segundo", "segundos"))
+        format!("{wrong}. Espere {} para tentar de novo.", format::count(wait as usize, "segundo", "segundos"))
     } else if failed {
-        "Senha incorreta. Tente de novo.".into()
+        format!("{wrong}. Tente de novo.")
     } else {
         format::short_path(&state.path)
     };
@@ -62,6 +63,19 @@ pub fn view(state: &State, cx: &mut Cx<State>) -> El {
                         .on_press(|s: &mut State| s.show(Screen::Vaults)),
                 ),
         );
+    let key_file = state.needs_key_file.then(|| {
+        let name = state.key_file().map_or("Nenhum escolhido".into(), |path| format::short_path(&path));
+        row()
+            .key("key-file-row")
+            .gap(12.0)
+            .center_y()
+            .child(
+                button(Tone::QuietOnIdentity, "key-file", Some(&icons::KEY), "Escolher arquivo-chave")
+                    .on_press(|s: &mut State, tx: &mut Tx| s.choose_key_file(tx)),
+            )
+            .child(text(name).font(BODY).color(theme::text_on_identity_muted()).truncate_head().shrink())
+    });
+    let form = form.children(key_file);
     let vault = col()
         .grow(1.0)
         .min_w(0.0)

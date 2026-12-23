@@ -8,6 +8,7 @@ mod editor;
 mod format;
 mod icons;
 mod jobs;
+mod keyfile;
 mod screens;
 mod state;
 #[cfg(test)]

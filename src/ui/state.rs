@@ -53,6 +53,8 @@ pub struct State {
     pub notice: Option<Notice>,
     pub busy: bool,
     pub login_failed: bool,
+    /// Whether the vault on the login screen asks for a key file.
+    pub needs_key_file: bool,
     pub failures: u32,
     pub retry_at: Timestamp,
     pub last_activity: Timestamp,
@@ -73,6 +75,7 @@ pub struct Form {
     pub password: TextEdit,
     pub new: TextEdit,
     pub repeat: TextEdit,
+    pub key_file: Option<PathBuf>,
 }
 
 pub const BACKUP_CELLS: usize = 16;
@@ -106,6 +109,7 @@ pub struct Session {
     /// The key tip is being dragged and already changed the password once.
     pub trimming: bool,
     pub changed: bool,
+    pub has_key_file: bool,
     pub next_backup_check: Timestamp,
 }
 
@@ -118,7 +122,7 @@ pub fn line() -> TextEdit {
 impl Default for Form {
     fn default() -> Self {
         let secret = || TextEdit::new("").secure();
-        Form { name: line(), password: secret(), new: secret(), repeat: secret() }
+        Form { name: line(), password: secret(), new: secret(), repeat: secret(), key_file: None }
     }
 }
 
@@ -145,6 +149,7 @@ impl Default for State {
             notice: None,
             busy: false,
             login_failed: false,
+            needs_key_file: false,
             failures: 0,
             retry_at: Timestamp::UNIX_EPOCH,
             last_activity: Timestamp::now(),
@@ -191,12 +196,18 @@ impl State {
         self.dialog = None;
         self.notice = None;
         self.login_failed = false;
+        self.refresh_login();
         self.search = line();
         if let Some(session) = &mut self.session {
             session.close_entry();
             session.selected = None;
             session.stretched = None;
         }
+    }
+
+    pub fn refresh_login(&mut self) {
+        self.needs_key_file =
+            self.screen == Screen::Login && Vault::needs_key_file(&self.path).unwrap_or(false);
     }
 
     pub fn choose_vault(&mut self, path: &Path, tx: &mut Tx) {
@@ -322,6 +333,7 @@ impl Session {
             problems: HashMap::new(),
             warn_old: false,
             strength,
+            has_key_file: vault.key_file().is_some(),
             items,
             vault: Arc::new(Mutex::new(vault)),
             open: None,
