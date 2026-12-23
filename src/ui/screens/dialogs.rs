@@ -1,0 +1,176 @@
+use rune::{El, ScrollSpec, Tx, col, el, row, text};
+
+use crate::core::model::Kind;
+use crate::ui::components::{Side, Tone, button, disabled, field, labeled};
+use crate::ui::dialog::Dialog;
+use crate::ui::format;
+use crate::ui::state::{Session, State};
+use crate::ui::theme::{self, BODY, TITLE};
+
+fn password_field(key: &str, label: &str, edit: &rune::TextEdit, lens: fn(&mut State) -> &mut rune::TextEdit) -> El {
+    labeled(Side::Secret, label, field(Side::Secret, key, None, label, "", edit, lens))
+}
+
+fn name_field(label: &str, state: &State) -> El {
+    let input = field(Side::Secret, "dialog-name", None, label, "", &state.form.name, |s| &mut s.form.name);
+    labeled(Side::Secret, label, input)
+}
+
+pub fn view(state: &State, session: &Session, dialog: &Dialog) -> El {
+    let name = |id| session.entry(id).map_or("", |entry| entry.name.as_str());
+    let form = &state.form;
+    let current = || password_field("dialog-password", "Senha atual", &form.password, |s| &mut s.form.password);
+    let mut fields: Vec<El> = Vec::new();
+    let (title, body, confirm) = match dialog {
+        Dialog::DeleteEntry(id) => (
+            format!("Excluir {}?", name(id)),
+            "O registro some deste cofre e dos próximos backups.".to_string(),
+            "Excluir",
+        ),
+        Dialog::NewFolder(_) => {
+            fields.push(name_field("Nome da pasta", state));
+            ("Nova pasta".into(), String::new(), "Criar pasta")
+        }
+        Dialog::RenameFolder(..) => {
+            fields.push(name_field("Nome da pasta", state));
+            ("Renomear pasta".into(), String::new(), "Renomear")
+        }
+        Dialog::DeleteFolder(id, kind) => {
+            let folder = session.folders(*kind).find(|(known, _)| *known == id).map_or("", |(_, name)| name);
+            let things = match kind {
+                Kind::Password => "As senhas vão",
+                Kind::Note => "As notas vão",
+                Kind::Wifi => "As redes vão",
+            };
+            (format!("Excluir a pasta {folder}?"), format!("{things} para Sem pasta."), "Excluir pasta")
+        }
+        Dialog::MoveTo(kind) => {
+            fields.push(destinations(session, *kind));
+            ("Mover para".into(), String::new(), "")
+        }
+        Dialog::ChangePassword => {
+            fields.push(current());
+            fields.push(password_field("dialog-new", "Senha nova", &form.new, |s| &mut s.form.new));
+            fields.push(password_field("dialog-repeat", "Senha nova de novo", &form.repeat, |s| &mut s.form.repeat));
+            (
+                "Trocar a senha do cofre".into(),
+                "Não existe recuperação: sem a senha nova, o cofre não abre mais.".into(),
+                if state.busy { "Trocando" } else { "Trocar" },
+            )
+        }
+        Dialog::Import(plan) => {
+            let mut lines = vec![format::count(plan.new, "registro novo", "registros novos")];
+            if plan.repeated > 0 {
+                lines.push(format::count(plan.repeated, "repetido, que fica de fora", "repetidos, que ficam de fora"));
+            }
+            if plan.invalid > 0 {
+                lines.push(format::count(plan.invalid, "linha sem dados para importar", "linhas sem dados para importar"));
+            }
+            if plan.extras > 0 {
+                lines.push(format::count(
+                    plan.extras,
+                    "com código de uso único ou campo extra, que vai para as anotações",
+                    "com códigos de uso único ou campos extras, que vão para as anotações",
+                ));
+            }
+            lines.push("O CSV guarda as senhas abertas. Apague o arquivo depois de importar.".into());
+            ("Importar senhas?".into(), lines.join("\n"), if plan.new == 0 { "" } else { "Importar" })
+        }
+        Dialog::Restore(_) => {
+            fields.push(password_field("dialog-password", "Senha do backup", &form.password, |s| &mut s.form.password));
+            (
+                "Restaurar este backup?".into(),
+                "O cofre volta a ser como era na data da cópia. O cofre atual é guardado em um arquivo ao lado.".into(),
+                if state.busy { "Restaurando" } else { "Restaurar" },
+            )
+        }
+        Dialog::DeleteVault => {
+            let vault = format::vault_name(&state.path);
+            fields.push(name_field("Nome do cofre", state));
+            (
+                format!("Excluir o cofre {vault}?"),
+                format!("Todos os registros somem. Os backups já gravados continuam. Digite {vault} para confirmar."),
+                "Excluir cofre",
+            )
+        }
+        Dialog::Discard(_) => {
+            ("Descartar as alterações?".into(), "O registro aberto ainda não foi salvo.".into(), "Descartar")
+        }
+    };
+
+    let ink = theme::text_on_secret();
+    let mut panel = col()
+        .key("dialog")
+        .role("dialog")
+        .label(title.clone())
+        .w(480.0)
+        .padding(24.0)
+        .gap(16.0)
+        .radius(theme::RADIUS_SURFACE)
+        .fill(theme::surface_secret())
+        .modal_tx(false, |s: &mut State, _| {
+            if !s.busy {
+                s.dialog = None;
+                s.form = Default::default();
+            }
+        })
+        .child(text(title).font(TITLE).color(ink).wrap());
+    if !body.is_empty() {
+        panel = panel.child(text(body).font(BODY).color(theme::text_on_secret_muted()).wrap());
+    }
+    for field in fields {
+        panel = panel.child(field);
+    }
+    if let Some(notice) = state.notice.as_ref().filter(|notice| notice.error) {
+        panel = panel.child(
+            text(notice.text.clone())
+                .key("dialog-error")
+                .font(BODY)
+                .color(ink)
+                .wrap()
+                .live_region(rune::LiveRegion::Assertive)
+                .padding(12.0)
+                .radius(theme::RADIUS_CONTROL)
+                .fill(theme::pin_misaligned()),
+        );
+    }
+    let cancel = button(Tone::QuietOnSecret, "dialog-cancel", None, "Cancelar");
+    let cancel = if state.busy {
+        disabled(cancel)
+    } else {
+        cancel.on_press(|s: &mut State| {
+            s.dialog = None;
+            s.form = Default::default();
+        })
+    };
+    let mut buttons = row().gap(12.0).justify_end().child(cancel);
+    if !confirm.is_empty() {
+        let action = button(Tone::PrimaryOnSecret, "dialog-confirm", None, confirm);
+        buttons = buttons.child(if state.busy {
+            disabled(action)
+        } else {
+            action.on_press(|s: &mut State, tx: &mut Tx| s.confirm(tx))
+        });
+    }
+    el().key("dialog-layer")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .center()
+        .fill(theme::overlay())
+        .child(panel.child(buttons))
+}
+
+fn destinations(session: &Session, kind: Kind) -> El {
+    let mut folders: Vec<_> = session.folders(kind).map(|(id, name)| (Some(*id), name.to_string())).collect();
+    folders.sort_by_cached_key(|(_, name)| format::fold(name));
+    folders.push((None, "Sem pasta".into()));
+    let mut all = col().key("destinations").gap(8.0).max_h(320.0).scroll(ScrollSpec::default());
+    for (id, name) in folders {
+        let key = format!("to-{}", id.map_or("none".into(), |id| format::hex(&id)));
+        all = all.child(
+            button(Tone::QuietOnSecret, &key, None, &name).on_press(move |s: &mut State| s.move_selected(id)),
+        );
+    }
+    all
+}

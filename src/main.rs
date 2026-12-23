@@ -1,3 +1,14 @@
 fn main() {
-    rune::run(lacre::ui::app());
+    forbid_core_dumps();
+    lacre::ui::run();
+}
+
+/// A crash dump would write the open vault to disk. One byte, not zero: Linux still hands dumps
+/// to a crash collector when the limit is zero.
+fn forbid_core_dumps() {
+    use rustix::process::{Resource, Rlimit, setrlimit};
+    let limit = Rlimit { current: Some(1), maximum: Some(1) };
+    if let Err(e) = setrlimit(Resource::Core, limit) {
+        eprintln!("Não foi possível desligar os despejos de memória: {e}");
+    }
 }

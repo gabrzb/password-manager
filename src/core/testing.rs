@@ -1,13 +1,17 @@
 use std::fs;
 use std::path::PathBuf;
 
+#[cfg(test)]
 use zeroize::Zeroizing;
 
 use super::crypto::{self, Cost};
-use super::model::{Content, Entry, Id, Item};
+use super::model::Id;
+#[cfg(test)]
+use super::model::{Content, Entry, Item};
 
 pub const LIGHT: Cost = Cost { memory_kib: 19 * 1024, passes: 1, lanes: 1 };
 pub const PASSWORD: &str = "tamanduá-lilás-gosta-de-pão";
+#[cfg(test)]
 pub const OTHER: &str = "jabuti-varanda-82-chuva";
 
 pub struct TempDir(pub PathBuf);
@@ -20,6 +24,7 @@ impl TempDir {
         TempDir(path)
     }
 
+    #[cfg(test)]
     pub fn vault(&self) -> PathBuf {
         self.0.join("home.lacre")
     }
@@ -35,6 +40,7 @@ pub fn new_id() -> Id {
     crypto::random_bytes().unwrap()
 }
 
+#[cfg(test)]
 pub fn login(name: &str, password: &str) -> Item {
     Item::Entry(Entry {
         name: name.into(),

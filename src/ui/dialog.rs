@@ -1,0 +1,258 @@
+use std::collections::HashSet;
+use std::fs;
+use std::io::Read;
+use std::path::PathBuf;
+
+use jiff::Timestamp;
+use rune::{FileDialogOptions, Tx};
+use zeroize::Zeroizing;
+
+use super::editor::Editor;
+use super::format;
+use super::state::{Page, Screen, State, fresh_id};
+use crate::core::import::{self, Plan};
+use crate::core::model::{Id, Item, Kind};
+use crate::core::vault::restore::restore;
+
+const LARGEST_CSV: u64 = 64 * 1024 * 1024;
+
+pub enum Dialog {
+    DeleteEntry(Id),
+    NewFolder(Kind),
+    RenameFolder(Id, Kind),
+    DeleteFolder(Id, Kind),
+    MoveTo(Kind),
+    ChangePassword,
+    Import(Plan),
+    Restore(PathBuf),
+    DeleteVault,
+    Discard(Screen),
+}
+
+impl State {
+    pub fn ask(&mut self, dialog: Dialog) {
+        self.form = Default::default();
+        self.notice = None;
+        self.dialog = Some(dialog);
+    }
+
+    /// Leaves the current page, asking first when the editor holds unsaved work.
+    pub fn go(&mut self, screen: Screen, tx: &mut Tx) {
+        if self.editor.is_dirty() {
+            return self.ask(Dialog::Discard(screen));
+        }
+        self.leave_to(screen, tx);
+    }
+
+    fn leave_to(&mut self, screen: Screen, tx: &mut Tx) {
+        self.editor = Editor::default();
+        match screen {
+            Screen::Login => self.lock(tx),
+            _ => {
+                self.show(screen);
+                if screen == Screen::Page(Page::Backup) {
+                    self.refresh_backups();
+                }
+                let empty = self.session.as_ref().is_some_and(|session| session.generated.is_empty());
+                if screen == Screen::Page(Page::Generator) && empty {
+                    self.generate();
+                }
+            }
+        }
+    }
+
+    pub fn confirm(&mut self, tx: &mut Tx) {
+        if self.busy {
+            return;
+        }
+        let Some(dialog) = self.dialog.take() else { return };
+        match dialog {
+            Dialog::Discard(screen) => self.leave_to(screen, tx),
+            Dialog::DeleteEntry(id) => {
+                if self.apply(Vec::new(), &[id]) {
+                    self.tell("Registro excluído");
+                }
+            }
+            Dialog::NewFolder(kind) | Dialog::RenameFolder(_, kind) => self.save_folder(dialog, kind),
+            Dialog::DeleteFolder(id, _) => self.delete_folder(id),
+            Dialog::Import(plan) => {
+                let total = plan.new;
+                if self.apply(plan.save, &[]) {
+                    let total = format::count(total, "registro importado", "registros importados");
+                    self.tell(format!("{total}. O CSV ainda guarda as senhas abertas: apague o arquivo."));
+                }
+            }
+            Dialog::ChangePassword => self.change_password(),
+            Dialog::Restore(backup) => self.restore(backup),
+            Dialog::DeleteVault => self.delete_vault(),
+            Dialog::MoveTo(_) => {}
+        }
+    }
+
+    fn save_folder(&mut self, dialog: Dialog, kind: Kind) {
+        let name = self.form.name.text.trim().to_string();
+        let editing = if let Dialog::RenameFolder(id, _) = dialog { Some(id) } else { None };
+        let taken = self.session.as_ref().is_some_and(|session| {
+            session.folders(kind).any(|(id, known)| Some(*id) != editing && format::fold(known) == format::fold(&name))
+        });
+        let problem = if name.is_empty() {
+            Some("Dê um nome à pasta")
+        } else if taken {
+            Some("Já existe uma pasta com esse nome")
+        } else {
+            None
+        };
+        if let Some(problem) = problem {
+            self.dialog = Some(dialog);
+            return self.fail(problem);
+        }
+        match editing.map_or_else(fresh_id, Ok) {
+            Ok(id) => {
+                self.apply(vec![(id, Item::Folder { name, kind })], &[]);
+            }
+            Err(e) => self.fail(e.to_string()),
+        }
+    }
+
+    fn delete_folder(&mut self, folder: Id) {
+        let Some(session) = &self.session else { return };
+        let inside: HashSet<Id> =
+            session.entries().filter(|(_, entry)| entry.folder == Some(folder)).map(|(id, _)| *id).collect();
+        let moved = session.moved(&inside, None);
+        self.apply(moved, &[folder]);
+    }
+
+    pub fn move_selected(&mut self, folder: Option<Id>) {
+        self.dialog = None;
+        let Some(ids) = self.session.as_mut().and_then(|session| session.selected.take()) else { return };
+        self.move_entries(&ids, folder);
+    }
+
+    pub fn move_entries(&mut self, ids: &HashSet<Id>, folder: Option<Id>) {
+        let Some(session) = &self.session else { return };
+        let moved = session.moved(ids, folder);
+        if !moved.is_empty() {
+            self.apply(moved, &[]);
+        }
+    }
+
+    fn change_password(&mut self) {
+        let problem = if self.form.new.text != self.form.repeat.text {
+            Some("As senhas novas não são iguais")
+        } else if self.form.new.text.is_empty() {
+            Some("Digite a senha nova")
+        } else {
+            None
+        };
+        self.dialog = Some(Dialog::ChangePassword);
+        if let Some(problem) = problem {
+            return self.fail(problem);
+        }
+        let Some(session) = &self.session else { return };
+        let vault = session.vault.clone();
+        let current = Zeroizing::new(self.form.password.text.clone());
+        let new = Zeroizing::new(self.form.new.text.clone());
+        self.notice = None;
+        self.busy = true;
+        self.run(
+            move || vault.lock().unwrap_or_else(|e| e.into_inner()).change_password(&current, &new),
+            |state, result, _| {
+                state.busy = false;
+                match result {
+                    Ok(()) => {
+                        if let Some(session) = &mut state.session {
+                            session.changed = true;
+                        }
+                        state.dialog = None;
+                        state.form = Default::default();
+                        state.tell("Senha do cofre trocada. Os backups antigos ainda abrem com a senha anterior.");
+                    }
+                    Err(e) => state.fail(e.to_string()),
+                }
+            },
+        );
+    }
+
+    fn restore(&mut self, backup: PathBuf) {
+        let password = Zeroizing::new(self.form.password.text.clone());
+        let target = self.path.clone();
+        self.dialog = Some(Dialog::Restore(backup.clone()));
+        self.notice = None;
+        self.busy = true;
+        self.run(
+            move || restore(&backup, &password, &target, Timestamp::now()),
+            |state, result, tx| {
+                state.busy = false;
+                match result {
+                    Ok(kept) => {
+                        // The open session belongs to the file that was just replaced.
+                        state.close_session(tx);
+                        state.tell(match kept {
+                            Some(path) => format!(
+                                "Backup restaurado. O cofre anterior ficou em {}",
+                                format::short_path(&path)
+                            ),
+                            None => "Backup restaurado".into(),
+                        });
+                    }
+                    Err(e) => state.fail(e.to_string()),
+                }
+            },
+        );
+    }
+
+    fn delete_vault(&mut self) {
+        if self.form.name.text.trim() != format::vault_name(&self.path) {
+            self.dialog = Some(Dialog::DeleteVault);
+            return self.fail("O nome digitado é diferente do nome do cofre");
+        }
+        if let Err(e) = fs::remove_file(&self.path) {
+            return self.fail(format!("Não foi possível excluir o cofre: {e}"));
+        }
+        self.session = None;
+        self.settings.vaults.retain(|vault| vault.path != self.path);
+        self.show(Screen::Vaults);
+        self.tell("Cofre excluído. Os backups continuam onde estavam.");
+        self.save_settings();
+    }
+
+    pub fn choose_csv(&mut self, tx: &mut Tx) {
+        let options = FileDialogOptions {
+            title: "Importar CSV".into(),
+            filters: vec![("Senhas em CSV".into(), vec!["csv".into()])],
+            ..Default::default()
+        };
+        tx.open_file(options, |state: &mut State, result, _| match result {
+            Ok(Some(path)) => state.read_csv(path),
+            Ok(None) => {}
+            Err(e) => state.fail(format!("Não foi possível abrir a janela de arquivos: {e}")),
+        });
+    }
+
+    pub fn read_csv(&mut self, path: PathBuf) {
+        let Some(session) = &self.session else { return };
+        let items = session.items.clone();
+        self.busy = true;
+        self.run(
+            move || -> Result<Plan, String> {
+                let mut bytes = Zeroizing::new(Vec::new());
+                let file = fs::File::open(&path).map_err(|e| format!("Não foi possível ler o arquivo: {e}"))?;
+                if file.metadata().is_ok_and(|meta| meta.len() > LARGEST_CSV) {
+                    return Err("Este arquivo é grande demais para uma lista de senhas".into());
+                }
+                file.take(LARGEST_CSV).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+                let parsed = import::parse(&bytes, Timestamp::now().as_second()).map_err(|e| e.to_string())?;
+                import::plan(parsed, &items).map_err(|e| e.to_string())
+            },
+            |state, result, _| {
+                state.busy = false;
+                match result {
+                    // The vault may have been locked while the file was read.
+                    Ok(plan) if state.session.is_some() => state.ask(Dialog::Import(plan)),
+                    Ok(_) => {}
+                    Err(e) => state.fail(e),
+                }
+            },
+        );
+    }
+}

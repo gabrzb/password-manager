@@ -1,0 +1,405 @@
+use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use jiff::Timestamp;
+use rune::{TextEdit, Tx};
+use zeroize::Zeroizing;
+
+use super::dialog::Dialog;
+use super::editor::Editor;
+use super::jobs::Jobs;
+use crate::core::crypto;
+use crate::core::generator::{self, Options};
+use crate::core::health::{self, Problem, Strength};
+use crate::core::model::{Content, Entry, Id, Item, Kind};
+use crate::core::settings::Settings;
+use crate::core::vault::backup::Backup;
+use crate::core::vault::{Error, Vault};
+
+/// Longest clipboard life when the user chose "never": Rune always needs a limit.
+const NEVER: Duration = Duration::from_secs(60 * 60 * 24 * 365);
+const KEPT_PASSWORDS: usize = 8;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Screen {
+    Vaults,
+    Create,
+    Login,
+    Page(Page),
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Page {
+    Home,
+    All,
+    Kind(Kind),
+    Generator,
+    Backup,
+    Security,
+    Preferences,
+}
+
+pub struct Notice {
+    pub text: String,
+    pub error: bool,
+}
+
+pub struct State {
+    pub settings: Settings,
+    pub settings_path: Option<PathBuf>,
+    pub screen: Screen,
+    /// The vault being opened, or the open one.
+    pub path: PathBuf,
+    pub session: Option<Session>,
+    pub form: Form,
+    pub editor: Editor,
+    pub dialog: Option<Dialog>,
+    pub search: TextEdit,
+    pub notice: Option<Notice>,
+    pub busy: bool,
+    pub login_failed: bool,
+    pub failures: u32,
+    pub retry_at: Timestamp,
+    pub last_activity: Timestamp,
+    pub quitting: bool,
+    pub start_on_login: bool,
+    pub jobs: Jobs,
+    /// Zoom of the last frame: Rune reports the window size already divided by it.
+    pub zoom: Cell<f32>,
+}
+
+/// Inputs shared by the screens and dialogs outside the entry editor.
+pub struct Form {
+    pub name: TextEdit,
+    pub password: TextEdit,
+    pub new: TextEdit,
+    pub repeat: TextEdit,
+}
+
+pub struct Session {
+    pub vault: Arc<Mutex<Vault>>,
+    pub items: Vec<(Id, Item)>,
+    strength: Strength,
+    pub problems: HashMap<Id, Problem>,
+    pub open: Option<Id>,
+    pub shown: bool,
+    pub hovered_line: Option<usize>,
+    pub collapsed: HashSet<Option<Id>>,
+    pub selected: Option<HashSet<Id>>,
+    pub used: Vec<(Id, Timestamp)>,
+    pub options: Options,
+    pub generated: Zeroizing<String>,
+    pub previous: Vec<(Zeroizing<String>, Timestamp)>,
+    pub backups: Option<Vec<Backup>>,
+    pub backing_up: bool,
+    pub changed: bool,
+    pub next_backup_check: Timestamp,
+}
+
+pub fn line() -> TextEdit {
+    let mut edit = TextEdit::new("");
+    edit.set_single_line(true);
+    edit
+}
+
+impl Default for Form {
+    fn default() -> Self {
+        let secret = || TextEdit::new("").secure();
+        Form { name: line(), password: secret(), new: secret(), repeat: secret() }
+    }
+}
+
+impl Form {
+    pub fn reveal(&mut self, on: bool) {
+        for edit in [&mut self.password, &mut self.new, &mut self.repeat] {
+            edit.set_revealed(on);
+        }
+    }
+}
+
+impl Default for State {
+    fn default() -> Self {
+        State {
+            settings: Settings::default(),
+            settings_path: None,
+            screen: Screen::Vaults,
+            path: PathBuf::new(),
+            session: None,
+            form: Form::default(),
+            editor: Editor::default(),
+            dialog: None,
+            search: line(),
+            notice: None,
+            busy: false,
+            login_failed: false,
+            failures: 0,
+            retry_at: Timestamp::UNIX_EPOCH,
+            last_activity: Timestamp::now(),
+            quitting: false,
+            start_on_login: false,
+            jobs: Jobs::default(),
+            zoom: Cell::new(1.0),
+        }
+    }
+}
+
+impl State {
+    pub fn load() -> Self {
+        if cfg!(feature = "inspect") {
+            return State::default();
+        }
+        let settings_path = Settings::default_path();
+        let settings = settings_path.as_deref().map(Settings::load).unwrap_or_default();
+        State { settings, settings_path, ..State::default() }
+    }
+
+    pub fn save_settings(&mut self) {
+        let Some(path) = &self.settings_path else { return };
+        if let Err(e) = self.settings.save(path) {
+            self.fail(format!("Não foi possível guardar as preferências: {e}"));
+        }
+    }
+
+    pub fn tell(&mut self, text: impl Into<String>) {
+        self.notice = Some(Notice { text: text.into(), error: false });
+    }
+
+    pub fn fail(&mut self, text: impl Into<String>) {
+        self.notice = Some(Notice { text: text.into(), error: true });
+    }
+
+    pub fn show(&mut self, screen: Screen) {
+        self.screen = screen;
+        self.form = Form::default();
+        self.dialog = None;
+        self.notice = None;
+        self.login_failed = false;
+        self.search = line();
+        if let Some(session) = &mut self.session {
+            session.close_entry();
+            session.selected = None;
+        }
+    }
+
+    pub fn choose_vault(&mut self, path: &Path, tx: &mut Tx) {
+        self.path = path.into();
+        self.show(Screen::Login);
+        tx.focus("password", false);
+    }
+
+    pub fn enter(&mut self, session: Session) {
+        self.settings.remember(&self.path);
+        self.save_settings();
+        self.session = Some(session);
+        self.failures = 0;
+        self.last_activity = Timestamp::now();
+        self.show(Screen::Page(Page::Home));
+        self.refresh_backups();
+    }
+
+    /// Writes to disk first; memory only changes when the vault accepted it.
+    pub fn apply(&mut self, save: Vec<(Id, Item)>, delete: &[Id]) -> bool {
+        let Some(session) = &mut self.session else { return false };
+        match session.apply(save, delete) {
+            Ok(()) => true,
+            Err(e) => {
+                self.fail(e.to_string());
+                false
+            }
+        }
+    }
+
+    pub fn copy(&mut self, id: Id, tx: &mut Tx) {
+        let Some(session) = &mut self.session else { return };
+        let Some(entry) = session.entry(&id) else { return };
+        let (secret, name) = match &entry.content {
+            Content::Password { password, .. } | Content::Wifi { password, .. } => (password, "Senha copiada"),
+            Content::Note { text } => (text, "Nota copiada"),
+        };
+        let secret = secret.to_string();
+        session.mark_used(id);
+        self.copy_secret(secret, name, tx);
+    }
+
+    pub fn copy_secret(&mut self, secret: String, name: &str, tx: &mut Tx) {
+        let after = self.settings.clear_copy_after_seconds;
+        tx.copy_secret(secret, after.map_or(NEVER, Duration::from_secs));
+        self.tell(match after {
+            Some(60) => format!("{name}. Some em 1 minuto."),
+            Some(seconds) => format!("{name}. Some em {seconds} segundos."),
+            None => format!("{name}. Ela fica copiada até você bloquear o cofre."),
+        });
+    }
+
+    pub fn default_options(&self) -> Options {
+        Options {
+            length: self.settings.password_length,
+            lower: true,
+            upper: true,
+            digits: true,
+            symbols: self.settings.password_symbols,
+        }
+    }
+
+    pub fn generate(&mut self) {
+        let Some(session) = &mut self.session else { return };
+        match generator::generate(&session.options) {
+            Ok(password) => {
+                let old = std::mem::replace(&mut session.generated, password);
+                if !old.is_empty() {
+                    session.previous.insert(0, (old, Timestamp::now()));
+                    session.previous.truncate(KEPT_PASSWORDS);
+                }
+            }
+            Err(e) => self.fail(e.to_string()),
+        }
+    }
+}
+
+impl Session {
+    /// Slow: reads and rates every item. Call off the UI thread.
+    pub fn load(vault: Vault, options: Options) -> Result<Self, Error> {
+        let items = vault.items()?;
+        let strength = health::strength(&items);
+        Ok(Session {
+            problems: health::problems(&items, &strength),
+            strength,
+            items,
+            vault: Arc::new(Mutex::new(vault)),
+            open: None,
+            shown: false,
+            hovered_line: None,
+            collapsed: HashSet::new(),
+            selected: None,
+            used: Vec::new(),
+            options,
+            generated: Zeroizing::default(),
+            previous: Vec::new(),
+            backups: None,
+            backing_up: false,
+            changed: false,
+            next_backup_check: Timestamp::UNIX_EPOCH,
+        })
+    }
+
+    pub fn vault(&self) -> MutexGuard<'_, Vault> {
+        self.vault.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn apply(&mut self, save: Vec<(Id, Item)>, delete: &[Id]) -> Result<(), Error> {
+        self.vault().apply(&save, delete)?;
+        self.changed = true;
+        for id in delete {
+            self.strength.remove(id);
+        }
+        self.items.retain(|(id, _)| !delete.contains(id));
+        self.used.retain(|(id, _)| !delete.contains(id));
+        self.strength.extend(health::strength(&save));
+        for (id, item) in save {
+            match self.items.iter_mut().find(|(known, _)| *known == id) {
+                Some((_, old)) => *old = item,
+                None => self.items.push((id, item)),
+            }
+        }
+        if self.open.is_some_and(|id| self.entry(&id).is_none()) {
+            self.close_entry();
+        }
+        self.problems = health::problems(&self.items, &self.strength);
+        Ok(())
+    }
+
+    pub fn close_entry(&mut self) {
+        self.open = None;
+        self.shown = false;
+    }
+
+    pub fn open_entry(&mut self, id: Id, shown: bool) {
+        self.open = Some(id);
+        self.shown = shown;
+        if shown {
+            self.mark_used(id);
+        }
+    }
+
+    pub fn mark_used(&mut self, id: Id) {
+        self.used.retain(|(known, _)| *known != id);
+        self.used.insert(0, (id, Timestamp::now()));
+    }
+
+    pub fn entry(&self, id: &Id) -> Option<&Entry> {
+        self.items.iter().find_map(|(known, item)| match item {
+            Item::Entry(entry) if known == id => Some(entry),
+            _ => None,
+        })
+    }
+
+    pub fn entries(&self) -> impl Iterator<Item = (&Id, &Entry)> {
+        self.items.iter().filter_map(|(id, item)| match item {
+            Item::Entry(entry) => Some((id, entry)),
+            Item::Folder { .. } => None,
+        })
+    }
+
+    pub fn folders(&self, wanted: Kind) -> impl Iterator<Item = (&Id, &str)> {
+        self.items.iter().filter_map(move |(id, item)| match item {
+            Item::Folder { name, kind } if *kind == wanted => Some((id, name.as_str())),
+            _ => None,
+        })
+    }
+
+    pub fn total(&self, kind: Option<Kind>) -> usize {
+        self.entries().filter(|(_, entry)| kind.is_none_or(|kind| entry.content.kind() == kind)).count()
+    }
+
+    /// Changes that move `ids` into `folder`, or out of any folder.
+    pub fn moved(&self, ids: &HashSet<Id>, folder: Option<Id>) -> Vec<(Id, Item)> {
+        self.entries()
+            .filter(|(id, entry)| ids.contains(*id) && entry.folder != folder)
+            .map(|(id, entry)| (*id, Item::Entry(Entry { folder, ..entry.clone() })))
+            .collect()
+    }
+}
+
+pub fn fresh_id() -> Result<Id, crypto::Error> {
+    crypto::random_bytes()
+}
+
+impl State {
+    /// Return in a single-line field.
+    pub fn submit(&mut self, tx: &mut Tx) {
+        if self.dialog.is_some() {
+            return self.confirm(tx);
+        }
+        match self.screen {
+            Screen::Login => self.unlock(tx),
+            Screen::Create => self.create(tx),
+            Screen::Page(_) if self.editor.active => self.save_editor(tx),
+            _ => {}
+        }
+    }
+
+    pub fn change_length(&mut self, by: i32) {
+        if let Some(session) = &mut self.session {
+            let length = session.options.length.saturating_add_signed(by as isize);
+            session.options.length = length.clamp(generator::MIN_LENGTH, generator::MAX_LENGTH);
+        }
+    }
+
+    pub fn read_start(&mut self) {
+        self.run(rune::login_item_status, |state, status, _| state.start_on_login = status.is_enabled());
+    }
+
+    pub fn toggle_start(&mut self) {
+        let on = !self.start_on_login;
+        self.run(
+            move || rune::set_login_item(on),
+            |state, result, _| match result {
+                Ok(status) => state.start_on_login = status.is_enabled(),
+                Err(e) => state.fail(format!("O sistema recusou a mudança: {e}")),
+            },
+        );
+    }
+}

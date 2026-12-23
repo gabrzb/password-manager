@@ -1,0 +1,139 @@
+//! Made-up vault for snapshots and interface tests. Never part of a release build.
+
+use zeroize::Zeroizing;
+
+use super::state::{Session, State};
+#[cfg(feature = "inspect")]
+use super::state::{Page, Screen};
+use crate::core::generator::Options;
+use crate::core::model::{Content, Entry, Id, Item, Kind};
+use crate::core::testing::{LIGHT, PASSWORD, TempDir};
+use crate::core::vault::Vault;
+
+const OPTIONS: Options = Options { length: 18, lower: true, upper: true, digits: true, symbols: true };
+
+fn id(n: u8) -> Id {
+    [n; 16]
+}
+
+fn entry(name: &str, folder: Option<Id>, content: Content) -> Item {
+    Item::Entry(Entry { name: name.into(), folder, created: 1, updated: 1_790_000_000, content, ignored: false })
+}
+
+fn password(name: &str, folder: Option<Id>, username: &str, password: &str) -> Item {
+    entry(name, folder, Content::Password {
+        username: username.into(),
+        site: format!("{}.example", name.to_lowercase().replace(' ', "")),
+        password: Zeroizing::new(password.into()),
+        notes: Zeroizing::default(),
+    })
+}
+
+pub fn items() -> Vec<(Id, Item)> {
+    let (gov, home) = (Some(id(200)), Some(id(201)));
+    let note = "O quadro de luz fica atrás da porta da lavanderia.\nO disjuntor 4 é o da bomba do poço.\n\nPortão da rua: 4471.";
+    let wifi = |security: &str, password: &str| Content::Wifi {
+        security: security.into(),
+        password: Zeroizing::new(password.into()),
+        notes: Zeroizing::default(),
+    };
+    let all = [
+        (200, Item::Folder { name: "Governo".into(), kind: Kind::Password }),
+        (201, Item::Folder { name: "Casa e contas".into(), kind: Kind::Password }),
+        (1, password("Detran", gov, "042.118.930", "Wq7!nT2x-Kb9vR4s")),
+        (2, password("Prefeitura", gov, "marina.aroeira", "abc123")),
+        (3, password("Banco Inter", home, "marina@aroeira.example", "tR7#kQ2v-Lx9dK4p")),
+        (4, password("Academia Vértice", home, "marina.aroeira", "jabuti-varanda-82-chuva")),
+        (5, password("Correios", None, "marina.aroeira", "jabuti-varanda-82-chuva")),
+        (6, password("Dropbox", None, "marina@aroeira.example", "fJ4+tiE9r-Lz7hKs")),
+        (7, password("Fórum Arduino", None, "mari_solda", "password123")),
+        (8, entry("Chaves da praia", None, Content::Note { text: Zeroizing::new(note.into()) })),
+        (9, entry("Aroeira 5G", None, wifi("WPA2", "jabuti-Varanda-82-chuva"))),
+    ];
+    all.into_iter().map(|(n, item)| (id(n), item)).collect()
+}
+
+pub fn fill(state: &mut State, dir: &TempDir, items: Vec<(Id, Item)>) {
+    let path = dir.0.join("Casa Aroeira.lacre");
+    let mut vault = Vault::create_with(&path, PASSWORD, LIGHT).unwrap();
+    vault.apply(&items, &[]).unwrap();
+    state.path = path;
+    state.enter(Session::load(vault, OPTIONS).unwrap());
+}
+
+#[cfg(feature = "inspect")]
+pub static SCENES: &[(&str, fn(&mut State))] = &[
+    ("create", |s| s.show(Screen::Create)),
+    ("login", |s| {
+        s.path = "/home/marina/Documentos/Casa Aroeira.lacre".into();
+        s.show(Screen::Login);
+        s.form.password = rune::TextEdit::new("tamanduá-li").secure();
+    }),
+    ("refused", |s| {
+        s.path = "/home/marina/Documentos/Casa Aroeira.lacre".into();
+        s.show(Screen::Login);
+        s.login_failed = true;
+    }),
+    ("home", |s| open(s, Page::Home)),
+    ("all", |s| {
+        open(s, Page::All);
+        s.session.as_mut().unwrap().open_entry(id(3), true);
+    }),
+    ("passwords", |s| {
+        open(s, Page::Kind(Kind::Password));
+        s.session.as_mut().unwrap().collapsed.insert(None);
+    }),
+    ("note", |s| {
+        open(s, Page::Kind(Kind::Note));
+        s.session.as_mut().unwrap().open_entry(id(8), true);
+    }),
+    ("covered", |s| {
+        open(s, Page::Kind(Kind::Note));
+        s.session.as_mut().unwrap().open_entry(id(8), false);
+    }),
+    ("wifi", |s| {
+        open(s, Page::Kind(Kind::Wifi));
+        s.session.as_mut().unwrap().open_entry(id(9), true);
+    }),
+    ("editor", |s| {
+        open(s, Page::Kind(Kind::Password));
+        let entry = s.session.as_ref().unwrap().entry(&id(3)).unwrap().clone();
+        s.editor = super::editor::Editor::of(id(3), &entry);
+    }),
+    ("generator", |s| {
+        open(s, Page::Generator);
+        s.generate();
+        s.generate();
+    }),
+    ("backup", |s| {
+        open(s, Page::Backup);
+        s.settings.remember(&s.path.clone()).backup_folder = Some("/run/media/marina/HD externo".into());
+    }),
+    ("nobackup", |s| open(s, Page::Backup)),
+    ("security", |s| open(s, Page::Security)),
+    ("preferences", |s| open(s, Page::Preferences)),
+    ("dialog", |s| {
+        open(s, Page::All);
+        s.ask(super::dialog::Dialog::DeleteEntry(id(3)));
+    }),
+    ("large", |s| {
+        s.settings.text_size = 20;
+        open(s, Page::All);
+        s.session.as_mut().unwrap().open_entry(id(3), true);
+    }),
+    ("move", |s| {
+        open(s, Page::Kind(Kind::Password));
+        s.session.as_mut().unwrap().selected = Some([id(1), id(5)].into());
+        s.ask(super::dialog::Dialog::MoveTo(Kind::Password));
+    }),
+    ("empty", |s| {
+        fill(s, &TempDir::new(), Vec::new());
+        s.show(Screen::Page(Page::All));
+    }),
+];
+
+#[cfg(feature = "inspect")]
+fn open(state: &mut State, page: Page) {
+    fill(state, &TempDir::new(), items());
+    state.show(Screen::Page(page));
+}
