@@ -1,12 +1,12 @@
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use zeroize::Zeroizing;
 
 use super::crypto::Key;
 use super::vault::Error;
+use super::vault::partial::{create_private, sync_folder_of};
 
 const HEADER: &str = "lacre-key-1\n";
 const LENGTH: usize = HEADER.len() + 65;
@@ -21,15 +21,18 @@ pub fn write(path: &Path, key: &Key) -> Result<(), Error> {
         }
     }
     text.push('\n');
-    let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;
+    let mut file = create_private(path)?;
     let mut fill = || {
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
         // The vault is about to depend on this file, so its name must reach the disk too.
-        File::open(path.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new(".")))?.sync_all()?;
+        sync_folder_of(path)?;
         if read(path)?.as_bytes() == key.as_bytes() { Ok(()) } else { Err(Error::NotAKeyFile) }
     };
-    fill().inspect_err(|_| {
+    let filled = fill();
+    // Windows cannot delete an open file.
+    drop(file);
+    filled.inspect_err(|_| {
         let _ = std::fs::remove_file(path);
     })
 }

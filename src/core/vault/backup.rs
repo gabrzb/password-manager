@@ -129,7 +129,6 @@ fn parse_name(path: &Path) -> Option<(String, Timestamp)> {
 mod tests {
     use super::*;
     use crate::core::testing::{LIGHT, OTHER, PASSWORD, TempDir, login, new_id};
-    use std::os::unix::fs::MetadataExt;
 
     fn at(second: i64) -> Timestamp {
         Timestamp::from_second(1_798_000_000 + second).unwrap()
@@ -150,7 +149,8 @@ mod tests {
         let dir = TempDir::new();
         let vault = vault(&dir);
         let path = vault.back_up(&dir.0, at(0)).unwrap();
-        assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
+        #[cfg(unix)]
+        assert_eq!(std::os::unix::fs::MetadataExt::mode(&fs::metadata(&path).unwrap()) & 0o777, 0o600);
         assert!(Vault::open(&path, PASSWORD).unwrap().items().unwrap() == vault.items().unwrap());
         assert_eq!(vault.backups(&dir.0).unwrap(), [Backup { path, taken: at(0), state: State::Intact { entries: 2 } }]);
         assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 2);
