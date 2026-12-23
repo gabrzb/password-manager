@@ -69,6 +69,16 @@ pub static SCENES: &[(&str, fn(&mut State))] = &[
         s.show(Screen::Login);
         s.form.password = rune::TextEdit::new("tamanduá-li").secure();
     }),
+    ("locked", |s| {
+        open_on_disk(s);
+        s.session = None;
+        s.show(Screen::Login);
+    }),
+    ("backingup", |s| {
+        open_on_disk(s);
+        s.show(Screen::Page(Page::Backup));
+        s.settings.remember(&s.path.clone()).backup_folder = s.path.parent().map(Into::into);
+    }),
     ("refused", |s| {
         s.path = "/home/marina/Documentos/Casa Aroeira.lacre".into();
         s.show(Screen::Login);
@@ -80,7 +90,8 @@ pub static SCENES: &[(&str, fn(&mut State))] = &[
         s.session.as_mut().unwrap().open_entry(id(3), true);
     }),
     ("passwords", |s| {
-        open(s, Page::Kind(Kind::Password));
+        open_on_disk(s);
+        s.show(Screen::Page(Page::Kind(Kind::Password)));
         s.session.as_mut().unwrap().collapsed.insert(None);
     }),
     ("note", |s| {
@@ -142,6 +153,12 @@ pub static SCENES: &[(&str, fn(&mut State))] = &[
         s.show(Screen::Page(Page::All));
     }),
 ];
+
+/// Leaves the demo vault in the temporary folder, for scenes that read it again.
+#[cfg(feature = "inspect")]
+fn open_on_disk(state: &mut State) {
+    fill(state, Box::leak(Box::new(TempDir::new())), items());
+}
 
 #[cfg(feature = "inspect")]
 fn open(state: &mut State, page: Page) {
