@@ -2,7 +2,7 @@ use rune::{El, ScrollSpec, Tx, col, text};
 
 use super::{backdrop, gap, setting};
 use crate::core::settings::{Order, Start};
-use crate::ui::components::{Side, Tone, button, disabled, name_side, segmented, split, stepper, switch};
+use crate::ui::components::{Side, Tone, button, name_side, segmented, split, stepper, switch};
 use crate::ui::dialog::Dialog;
 use crate::ui::state::State;
 use crate::ui::theme::{self, TITLE};
@@ -18,10 +18,6 @@ pub fn view(state: &State) -> El {
             s.save_settings();
         }))
     };
-    let import = button(Tone::QuietOnSecret, "import", None, if state.busy { "Lendo" } else { "Importar" })
-        .label("Importar CSV");
-    let import =
-        if state.busy { disabled(import) } else { import.on_press(|s: &mut State, tx: &mut Tx| s.choose_csv(tx)) };
     let title = text("Preferências").font(TITLE).color(theme::text_on_identity());
     let mut list = col()
         .key("list")
@@ -107,7 +103,6 @@ pub fn view(state: &State) -> El {
             switch(side, "start", "Abrir ao ligar o computador", state.start_on_login, |s, _| s.toggle_start()),
         ))
         .child(gap())
-        .child(setting("Importar CSV", import))
         .child(setting(
             "Excluir cofre",
             button(Tone::QuietOnSecret, "delete-vault", Some(&icons::TRASH), "Excluir")
