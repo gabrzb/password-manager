@@ -6,6 +6,14 @@ use serde::{Deserialize, Serialize};
 
 use super::vault::partial::PartialFile;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum Order {
+    #[default]
+    Name,
+    /// Most recently changed first.
+    Recent,
+}
+
 /// Plain text on disk: never put a secret here.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -15,6 +23,7 @@ pub struct Settings {
     pub lock_after_minutes: Option<u32>,
     pub clear_copy_after_seconds: Option<u64>,
     pub hide_shown_after_seconds: Option<u64>,
+    pub order: Order,
     pub text_size: u32,
     pub reduce_motion: bool,
     pub password_length: usize,
@@ -38,6 +47,7 @@ impl Default for Settings {
             lock_after_minutes: Some(5),
             clear_copy_after_seconds: Some(30),
             hide_shown_after_seconds: Some(30),
+            order: Order::Name,
             text_size: 14,
             reduce_motion: false,
             password_length: 18,
