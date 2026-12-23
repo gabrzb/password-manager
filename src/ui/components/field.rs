@@ -65,6 +65,10 @@ pub fn field(
         .on_submit(|s: &mut State, tx: &mut Tx| s.submit(tx))
         .on_edit(lens);
     input = if edit.is_single_line() { input.single_line() } else { input.return_inserts_newline(true) };
+    if edit.is_secure() {
+        // Typing lands at once by default; the pins of the lock must rise with it.
+        input = input.animate_edit_layout();
+    }
     boxed.child(input)
 }
 

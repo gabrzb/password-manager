@@ -272,6 +272,15 @@ fn store_key(tx: &Transaction, vault_id: &Id, key: &Key, password: &str, cost: C
 }
 
 fn read_items(connection: &Connection, key: &Key) -> Result<Vec<(Id, Item)>, Error> {
+    read_items_with(connection, key, |_| {})
+}
+
+/// `each` receives how many items were read so far.
+fn read_items_with(
+    connection: &Connection,
+    key: &Key,
+    mut each: impl FnMut(usize),
+) -> Result<Vec<(Id, Item)>, Error> {
     let mut query = connection.prepare("SELECT id, data FROM items")?;
     let mut rows = query.query([])?;
     let mut items = Vec::new();
@@ -280,6 +289,7 @@ fn read_items(connection: &Connection, key: &Key) -> Result<Vec<(Id, Item)>, Err
         let data: Vec<u8> = row.get(1)?;
         let plain = crypto::decrypt(key, &item_context(&id), &data)?;
         items.push((id, Item::from_bytes(&plain).map_err(|_| crypto::Error::Unopened)?));
+        each(items.len());
     }
     Ok(items)
 }

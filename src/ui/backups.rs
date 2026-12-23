@@ -1,11 +1,12 @@
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use rune::{FileDialogOptions, Tx};
 
-use super::state::{Session, State};
+use super::state::{BACKUP_CELLS, Session, State};
 use crate::core::settings::KnownVault;
 use crate::core::vault::backup::Backup;
 use crate::core::vault::retention::is_due;
@@ -14,10 +15,15 @@ use crate::core::vault::{Error, Vault};
 const CHECK_EVERY: SignedDuration = SignedDuration::from_mins(1);
 const RETRY_AFTER: SignedDuration = SignedDuration::from_hours(1);
 
-fn write(vault: &Mutex<Vault>, folder: &PathBuf, prune: bool) -> Result<Vec<Backup>, Error> {
+fn write(
+    vault: &Mutex<Vault>,
+    folder: &PathBuf,
+    prune: bool,
+    progress: impl Fn(usize, usize),
+) -> Result<Vec<Backup>, Error> {
     let vault = vault.lock().unwrap_or_else(PoisonError::into_inner);
     let now = Timestamp::now();
-    vault.back_up(folder, now)?;
+    vault.back_up_with(folder, now, progress)?;
     // Only the automatic routine deletes old copies; a manual backup never removes files.
     if prune {
         vault.prune_backups(folder, now, &TimeZone::system())?;
@@ -105,13 +111,27 @@ impl State {
         }
         session.backing_up = true;
         session.changed = false;
+        session.backup_run += 1;
+        session.backup_shown = 0;
+        session.backup_cells = Arc::default();
+        let (cells, waker) = (session.backup_cells.clone(), self.jobs.waker.clone());
+        let progress = move |done: usize, total: usize| {
+            let filled = done * BACKUP_CELLS / total.max(1);
+            if cells.swap(filled, Ordering::Relaxed) != filled
+                && let Some(waker) = &waker
+            {
+                waker();
+            }
+        };
         let vault = session.vault.clone();
         let owner = vault.clone();
         self.run(
-            move || write(&vault, &folder, automatic),
+            move || write(&vault, &folder, automatic, progress),
             move |state, result, tx| {
                 if let Some(session) = state.same_session(&owner) {
                     session.backing_up = false;
+                    session.backup_shown = BACKUP_CELLS;
+                    tx.animated();
                     match &result {
                         Ok(_) => session.next_backup_check = Timestamp::now() + CHECK_EVERY,
                         Err(_) => {
@@ -137,6 +157,16 @@ impl State {
                 }
             },
         );
+    }
+
+    pub fn follow_backup(&mut self, tx: &mut Tx) -> bool {
+        let Some(session) = self.session.as_mut().filter(|session| session.backing_up) else { return false };
+        let filled = session.backup_cells.load(Ordering::Relaxed);
+        let moved = std::mem::replace(&mut session.backup_shown, filled) != filled;
+        if moved {
+            tx.animated();
+        }
+        moved
     }
 
     pub fn back_up_when_due(&mut self, now: Timestamp) -> bool {
@@ -170,7 +200,7 @@ impl State {
         }
         let vault = session.vault.clone();
         self.run(
-            move || write(&vault, &folder, true).map(drop),
+            move || write(&vault, &folder, true, |_, _| {}).map(drop),
             |state, result, tx| match result {
                 Ok(()) if state.quitting => tx.quit(),
                 Ok(()) => state.tell("Backup gravado ao fechar o cofre"),

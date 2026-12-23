@@ -18,7 +18,7 @@ pub fn view(state: &State, cx: &mut Cx<State>) -> El {
     } else {
         format::short_path(&state.path)
     };
-    let pins = match (state.busy, failed) {
+    let pins = match (state.opening.is_some(), failed) {
         (true, _) => typing_pins(width, height * 0.64, typed, PinState::Open),
         (_, true) => typing_pins(width, height * 0.64, 9, PinState::Refused),
         _ => typing_pins(width, height * 0.64, typed, PinState::Typing),

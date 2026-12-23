@@ -15,14 +15,13 @@ use crate::core::vault::Vault;
 struct App {
     rt: Runtime<State>,
     dir: TempDir,
-    clock: f64,
 }
 
 impl App {
     fn new() -> Self {
         let dir = TempDir::new();
         let state = State { settings_path: Some(dir.0.join("settings.json")), ..State::default() };
-        let mut app = App { rt: Runtime::new(state, view, (1280.0, 760.0), Env::new(true, 1.0)), dir, clock: 0.0 };
+        let mut app = App { rt: Runtime::new(state, view, (1280.0, 760.0), Env::new(true, 1.0)), dir };
         app.frame();
         app
     }
@@ -41,8 +40,7 @@ impl App {
 
     fn frame(&mut self) {
         for _ in 0..3 {
-            self.clock += 1.0;
-            self.rt.frame(self.clock);
+            self.rt.frame(1.0);
         }
     }
 
@@ -55,12 +53,22 @@ impl App {
                 poll(s, 0.0, tx);
             });
             self.frame();
-            if self.state().jobs.running == 0 {
+            if self.state().jobs.running == 0 && self.state().opening.is_none() {
                 return;
             }
             assert!(start.elapsed() < Duration::from_secs(30), "a job never finished");
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    /// Where `key` is drawn on each of the next frames, 20 ms apart.
+    fn film(&mut self, key: &str, frames: usize) -> Vec<[f32; 4]> {
+        (0..frames)
+            .filter_map(|_| {
+                self.rt.frame(0.02);
+                self.rt.presented(key).map(|shown| shown.0)
+            })
+            .collect()
     }
 
     fn click(&mut self, key: &str) {
@@ -469,4 +477,207 @@ fn moving_the_pointer_counts_as_use() {
     app.rt.pointer_move(x, y);
     app.frame();
     assert!(app.state().last_activity > old);
+}
+
+/// More than one distinct value means it travelled instead of jumping.
+fn steps(film: &[[f32; 4]], side: usize) -> usize {
+    let mut values: Vec<i32> = film.iter().map(|rect| (rect[side] * 4.0) as i32).collect();
+    values.dedup();
+    values.len()
+}
+
+fn still(app: &mut App) {
+    app.rt.update(|s, _| s.settings.reduce_motion = true);
+    app.frame();
+}
+
+#[test]
+fn a_typed_character_raises_its_pin() {
+    for reduced in [false, true] {
+        let mut app = App::open(Vec::new());
+        app.click("lock");
+        if reduced {
+            still(&mut app);
+        }
+        app.click("password");
+        app.rt.key(KeyEvent { key: Key::Text("a".into()), mods: Mods::default() });
+        let film = app.film("driver-0", 12);
+        assert_eq!(steps(&film, 1) > 3, !reduced, "{film:?}");
+    }
+}
+
+#[test]
+fn the_right_password_turns_the_lock_before_the_vault_shows() {
+    let mut app = App::open(Vec::new());
+    app.click("lock");
+    app.type_into("password", PASSWORD);
+    app.press(Key::Enter);
+    let poll = spec().poll.unwrap();
+    while app.state().opening.is_none() {
+        app.rt.update(move |s, tx| {
+            poll(s, 0.0, tx);
+        });
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let film = app.film("cylinder", 25);
+    assert!(steps(&film, 0) > 3, "{film:?}");
+    assert_eq!(app.state().screen, Screen::Login);
+    app.settle();
+    assert_eq!(app.state().screen, Screen::Page(Page::Home));
+
+    app.click("lock");
+    still(&mut app);
+    app.type_into("password", PASSWORD);
+    app.press(Key::Enter);
+    while app.state().jobs.running > 0 {
+        app.rt.update(move |s, tx| {
+            poll(s, 0.0, tx);
+        });
+    }
+    assert!(app.state().session.is_some(), "reduced motion opens at once");
+}
+
+#[test]
+fn leaving_while_the_lock_turns_forgets_the_vault() {
+    let mut app = App::open(Vec::new());
+    app.click("lock");
+    app.type_into("password", PASSWORD);
+    app.press(Key::Enter);
+    let poll = spec().poll.unwrap();
+    while app.state().opening.is_none() {
+        app.rt.update(move |s, tx| {
+            poll(s, 0.0, tx);
+        });
+    }
+    app.click("other");
+    app.settle();
+    assert!(app.state().session.is_none() && !app.state().busy);
+    assert_eq!(app.state().screen, Screen::Vaults);
+}
+
+#[test]
+fn rows_slide_in_from_the_edge_and_folders_stretch() {
+    let mut app = App::open(demo::items());
+    app.rt.update(|s, tx| s.go(Screen::Page(Page::Kind(Kind::Password)), tx));
+    let film = app.film("pin-holder", 20);
+    assert!(film[0][0] < film[19][0] - 100.0 && steps(&film, 0) > 3, "{film:?}");
+    app.frame();
+
+    let key = |n: u8| format!("entry-{}", super::format::hex(&[n; 16]));
+    let place = app.rt.presented(&key(1)).unwrap().0;
+    app.click("folder-toggle");
+    app.rt.update(|_, _| {});
+    app.frame();
+    let closed = app.rt.presented(&key(1)).unwrap().0;
+    assert!(closed[1] < place[1]);
+    let (x, y) = app.rt.find("folder-toggle").unwrap();
+    app.rt.pointer_down(x, y);
+    app.rt.pointer_up(x, y);
+    let poll = spec().poll.unwrap();
+    let mut heights = Vec::new();
+    for _ in 0..25 {
+        heights.extend(app.film(&key(4), 1));
+        app.rt.update(move |s, tx| {
+            poll(s, 0.0, tx);
+        });
+    }
+    assert!(steps(&heights, 3) > 3, "{heights:?}");
+
+    app.frame();
+    app.rt.update(|s, tx| {
+        tx.animated();
+        s.move_entries(&[[1; 16]].into(), None);
+    });
+    let film = app.film(&key(1), 25);
+    assert!(steps(&film, 1) > 3, "{film:?}");
+}
+
+#[test]
+fn the_cover_runs_off_the_secret() {
+    let mut app = App::open(demo::items());
+    app.rt.update(|s, tx| s.go(Screen::Page(Page::All), tx));
+    app.rt.update(|s, _| s.session.as_mut().unwrap().open_entry([3; 16], false));
+    app.frame();
+    let (x, y) = app.rt.find("opened-show").unwrap();
+    app.rt.pointer_down(x, y);
+    app.rt.pointer_up(x, y);
+    let film = app.film("cover", 20);
+    assert!(steps(&film, 0) > 3 && film.len() < 20, "{film:?}");
+}
+
+#[test]
+fn the_backup_pin_fills_up() {
+    let mut app = App::open(demo::items());
+    let folder = app.dir.0.join("backups");
+    fs::create_dir(&folder).unwrap();
+    app.rt.update(move |s, tx| {
+        s.settings.remember(&s.path.clone()).backup_folder = Some(folder);
+        s.go(Screen::Page(Page::Backup), tx);
+    });
+    app.settle();
+    let (x, y) = app.rt.find("backup").unwrap();
+    app.rt.pointer_down(x, y);
+    app.rt.pointer_up(x, y);
+    app.rt.frame(0.02);
+    let poll = spec().poll.unwrap();
+    while app.state().jobs.running > 0 {
+        app.rt.update(move |s, tx| {
+            poll(s, 0.0, tx);
+        });
+    }
+    let film = app.film("filled", 30);
+    assert!(steps(&film, 2) > 3, "{film:?}");
+    assert_eq!(app.state().session.as_ref().unwrap().backup_shown, 16);
+}
+
+#[test]
+fn dragging_the_key_tip_follows_the_pointer_and_keeps_one_password() {
+    for text_size in [14, 20] {
+        let mut app = App::open(Vec::new());
+        app.rt.update(move |s, tx| {
+            s.settings.text_size = text_size;
+            s.go(Screen::Page(Page::Generator), tx);
+        });
+        app.frame();
+        let length = |app: &App| app.state().session.as_ref().unwrap().options.length;
+        let previous = app.state().session.as_ref().unwrap().previous.len();
+        let before = length(&app);
+        let (x, y) = app.rt.find("key-tip").unwrap();
+        app.rt.pointer_down(x, y);
+        for step in 1..=6 {
+            app.rt.pointer_move(x - 16.0 * step as f32, y);
+            app.frame();
+        }
+        app.rt.pointer_up(x - 96.0, y);
+        app.frame();
+        let tip = app.rt.find("key-tip").unwrap().0;
+        assert!((tip - (x - 96.0)).abs() < 17.0, "{tip} {x}");
+        assert_eq!(length(&app), before - 3);
+        let session = app.state().session.as_ref().unwrap();
+        assert_eq!(session.generated.chars().count(), before - 3);
+        assert_eq!(session.previous.len(), previous + 1);
+    }
+}
+
+#[test]
+fn an_entry_dropped_on_a_row_joins_its_folder() {
+    let mut app = App::open(demo::items());
+    app.rt.update(|s, tx| s.go(Screen::Page(Page::Kind(Kind::Password)), tx));
+    app.frame();
+    let center = |app: &App, n: u8| {
+        let [x, y, _, h] = app.rt.presented(&format!("entry-{}", super::format::hex(&[n; 16]))).unwrap().0;
+        (x + 200.0, y + h / 2.0)
+    };
+    let folder = |app: &App, n: u8| app.state().session.as_ref().unwrap().entry(&[n; 16]).unwrap().folder;
+    let (from, to) = (center(&app, 1), center(&app, 3));
+    assert_ne!(folder(&app, 1), folder(&app, 3));
+    app.rt.pointer_down(from.0, from.1);
+    for step in 1..=5 {
+        let along = step as f32 / 5.0;
+        app.rt.pointer_move(from.0, from.1 + (to.1 - from.1) * along);
+        app.rt.frame(0.02);
+    }
+    app.rt.pointer_up(to.0, to.1);
+    app.frame();
+    assert_eq!(folder(&app, 1), folder(&app, 3));
 }

@@ -35,8 +35,12 @@ pub fn run() {
             false
         })
         .on_power(|state, event, tx| {
-            if matches!(event, PowerEvent::WillSleep | PowerEvent::ScreenLocked) && state.session.is_some() {
-                state.lock(tx);
+            if matches!(event, PowerEvent::WillSleep | PowerEvent::ScreenLocked) {
+                if state.session.is_some() {
+                    state.lock(tx);
+                } else if state.opening.is_some() {
+                    state.show(Screen::Login);
+                }
             }
         })
         .on_quit_request_with_reason(|state, reason, tx| {
@@ -63,7 +67,9 @@ fn spec() -> AppSpec<State> {
         }),
         poll: Some(|state, _, tx| {
             let finished = state.finish_jobs(tx);
-            state.tick(tx) || finished
+            let followed = state.follow_backup(tx);
+            let stretching = state.session.as_mut().is_some_and(|session| session.stretch(tx));
+            state.tick(tx) || finished || followed || stretching
         }),
         on_key: Some(shortcut),
         #[cfg(feature = "inspect")]
@@ -100,6 +106,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
     cx.zoom(state.zoom.get());
     let reduce = state.settings.reduce_motion || cx.system_reduced_motion();
     cx.reduced_motion(reduce);
+    state.still.set(reduce);
     let mut root = el()
         .key("root")
         .w_full()
@@ -132,7 +139,13 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
                     .w_full()
                     .h_full()
                     .child(sidebar(state, session, page))
-                    .child(col().key("page").role("main").grow(1.0).min_w(0.0).h_full().child(content))
+                    .child(col().key("page").role("main").grow(1.0).min_w(0.0).h_full().child(
+                        col()
+                            .key(format!("{page:?}-{}", state.editor.active))
+                            .w_full()
+                            .h_full()
+                            .child(content),
+                    ))
             }
             _ => vaults::view(state),
         });

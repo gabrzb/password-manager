@@ -1,10 +1,10 @@
 use std::f32::consts::{PI, TAU};
 
-use rune::{Color, Curve, Easing, El, LineCap, LineJoin, Path, Shape, Spring, StrokeStyle, canvas, el};
+use rune::{AnimExt, Color, Curve, Easing, El, LineCap, LineJoin, Path, Shape, Spring, StrokeStyle, canvas, el};
 
 use crate::ui::theme;
 
-const TYPED: Spring = Spring::new(0.276, 0.34);
+pub const TYPED: Spring = Spring::new(0.276, 0.34);
 const REFUSED: Spring = Spring::new(0.363, 0.48);
 
 /// Stable per-column variation, so pins keep their height between frames.
@@ -19,14 +19,14 @@ fn soft(shape: Shape, path: &Path, round: f32, color: Color) -> Shape {
     shape.fill_path(path, color).stroke_path_styled(path, round * 2.0, &style, color)
 }
 
-/// A spring drawn as one wavy line.
-fn wave(shape: Shape, [x, y, width, height]: [f32; 4], turns: usize, stroke: f32) -> Shape {
-    let steps = turns * 16;
+/// A spring drawn as one wavy line, whose last turn always ends at the bottom centre.
+fn wave(shape: Shape, [x, y, width, height]: [f32; 4], turns: f32, stroke: f32) -> Shape {
+    let steps = (turns * 16.0).ceil() as usize;
     let reach = (width - stroke) / 2.0;
-    let mut path = Path::new().move_to([x + width / 2.0, y]);
+    let mut path = Path::new().move_to([x + width / 2.0, y + height]);
     for q in 1..=steps {
         let t = q as f32 / steps as f32;
-        path = path.line_to([x + width / 2.0 + reach * (t * turns as f32 * TAU).sin(), y + height * t]);
+        path = path.line_to([x + width / 2.0 + reach * (t * turns * TAU).sin(), y + height * (1.0 - t)]);
     }
     shape.stroke_path(&path, stroke, LineCap::Round, theme::spring_line())
 }
@@ -63,6 +63,15 @@ pub fn typing_pins(width: f32, height: f32, typed: usize, state: PinState) -> El
         .a11y_hidden()
         .child(el().key("body").absolute(0.0, 0.0).size(width, line).fill(theme::surface_secret()))
         .child(el().key("barrel").absolute(0.0, line).size(width, depth).fill(theme::surface_identity()));
+    // The turning half: once the pins sit on the line, it runs half a step aside.
+    let turned = if state == PinState::Open { pitch / 2.0 } else { 0.0 };
+    let mut cylinder = el()
+        .key("cylinder")
+        .absolute(0.0, 0.0)
+        .size(width, height)
+        .offset(turned, 0.0)
+        .offset_motion(Spring::new(0.16, 0.0).delay(0.16));
+    let mut aim = None;
     for k in 0..COLUMNS {
         let on = k < typed;
         let x = k as f32 * pitch + (pitch - pin) / 2.0;
@@ -88,21 +97,27 @@ pub fn typing_pins(width: f32, height: f32, typed: usize, state: PinState) -> El
                     .fill(theme::pin_track()),
             )
             .child(
-                el().key(format!("hole-{k}"))
-                    .absolute(x, line)
-                    .size(pin, depth * 0.6)
-                    .corners([0.0, 0.0, pin / 2.0, pin / 2.0])
-                    .fill(theme::pin_hole()),
+                // Hangs from the driver and runs past the top, so it never lets go while moving.
+                canvas(wave(Shape::new(), [0.0, 0.0, pin * 0.76, line], 5.0 * line / spring, 4.0))
+                    .key(format!("spring-{k}"))
+                    .absolute(x + pin * 0.12, base - driver - line)
+                    .size(pin * 0.76, line)
+                    .motion(motion),
             )
-            .child(el().key(format!("spring-{k}")).absolute(x + pin * 0.12, 0.0).child(
-                canvas(wave(Shape::new(), [0.0, 0.0, pin * 0.76, spring], 5, 4.0)).size(pin * 0.76, spring),
-            ))
             .child(
                 el().key(format!("driver-{k}"))
                     .absolute(x, base - driver)
                     .size(pin, driver)
                     .fill(theme::pin_secret_division())
                     .motion(motion),
+            );
+        cylinder = cylinder
+            .child(
+                el().key(format!("hole-{k}"))
+                    .absolute(x, line)
+                    .size(pin, depth * 0.6)
+                    .corners([0.0, 0.0, pin / 2.0, pin / 2.0])
+                    .fill(theme::pin_hole()),
             )
             .child(
                 el().key(format!("pin-{k}"))
@@ -114,7 +129,7 @@ pub fn typing_pins(width: f32, height: f32, typed: usize, state: PinState) -> El
                     .motion(motion),
             );
         if state == PinState::Typing && k == typed {
-            all = all.child(
+            aim = Some(
                 el().key("next-pin")
                     .absolute(x - 4.0, -8.0)
                     .size(pin + 8.0, line + depth * 0.6 + 14.0)
@@ -124,7 +139,7 @@ pub fn typing_pins(width: f32, height: f32, typed: usize, state: PinState) -> El
             );
         }
     }
-    all
+    all.child(cylinder).children(aim)
 }
 
 /// The round face of the lock behind the vault list.
@@ -188,7 +203,7 @@ pub fn lock_row(width: f32, height: f32, pins: &[Pin]) -> El {
         );
         let height = base - driver - TOP;
         let round = (pin / 2.0).min((tip - base) / 2.0);
-        front = wave(front, [x + pin * 0.12, TOP, pin * 0.76, height], 4, (pin * 0.12).clamp(1.0, 3.0))
+        front = wave(front, [x + pin * 0.12, TOP, pin * 0.76, height], 4.0, (pin * 0.12).clamp(1.0, 3.0))
             .rect([x, base - driver, pin, driver], theme::pin_secret_division())
             .rounded_rect_corners([x, base, pin, tip - base], [0.0, 0.0, round, round], one.color);
     }
@@ -215,11 +230,22 @@ pub fn lock_row(width: f32, height: f32, pins: &[Pin]) -> El {
         .child(canvas(front).size(width, height).absolute(0.0, 0.0))
 }
 
+const KEY_START: f32 = 24.0;
+
+/// Width of one tooth of a key with this many characters.
+pub fn key_cell(width: f32, length: usize) -> f32 {
+    ((width - KEY_START * 2.0) / length.max(1) as f32).min(32.0)
+}
+
+/// Where the last tooth ends.
+pub fn key_tip(width: f32, length: usize) -> f32 {
+    KEY_START + length as f32 * key_cell(width, length)
+}
+
 /// A key blade whose teeth follow the characters of a password.
 pub fn cut_key(width: f32, height: f32, password: &str) -> El {
     let chars: Vec<char> = password.chars().collect();
-    let cell = ((width - 48.0) / chars.len().max(1) as f32).min(32.0);
-    let start = 24.0;
+    let (cell, start) = (key_cell(width, chars.len()), KEY_START);
     const ROUND: f32 = 3.0;
     let (top, bottom) = (8.0 + ROUND, height - ROUND);
     let mut edge = vec![[-ROUND, top], [start, top]];
@@ -229,7 +255,7 @@ pub fn cut_key(width: f32, height: f32, password: &str) -> El {
         let depth = (1 + *c as u32 % 6) as f32 / 6.0 * height * 0.42;
         notch(&mut edge, x + cell / 2.0, top, cell * 0.42, depth);
     }
-    let last = start + chars.len() as f32 * cell;
+    let last = key_tip(width, chars.len());
     for q in 0..=16 {
         let angle = PI * (q as f32 / 16.0 - 0.5);
         let middle = (top + bottom) / 2.0;
