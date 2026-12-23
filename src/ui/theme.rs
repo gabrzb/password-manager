@@ -1,46 +1,75 @@
+use std::cell::Cell;
+
 use rune::tok::TextStyle;
 use rune::Color;
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Palette {
+    /// Dark names beside light secrets.
+    Contrast,
+    Light,
+    Dark,
+}
+
+thread_local! {
+    static PALETTE: Cell<Palette> = const { Cell::new(Palette::Contrast) };
+}
+
+/// Every colour asked for on this thread from now on comes from `palette`.
+pub fn paint_with(palette: Palette) {
+    PALETTE.set(palette);
+}
+
 macro_rules! colors {
-    ($($name:ident = $hex:literal;)*) => {
+    ($($name:ident = $contrast:literal, $light:literal, $dark:literal;)*) => {
         $(pub fn $name() -> Color {
-            Color::srgb($hex)
+            Color::srgb(match PALETTE.get() {
+                Palette::Contrast => $contrast,
+                Palette::Light => $light,
+                Palette::Dark => $dark,
+            })
         })*
     };
 }
 
 colors! {
-    surface_navigation = 0x1F1F1F;
-    surface_identity = 0x272727;
-    surface_secret = 0xE6E7E7;
-    surface_raised_identity = 0x363636;
-    surface_raised_secret = 0xF7F7F7;
-    surface_hover = 0x2B2B2B;
-    text_on_identity = 0xF4F4F4;
-    text_on_identity_muted = 0xABABAB;
-    text_on_secret = 0x272727;
-    text_on_secret_muted = 0x5C5C5C;
-    border_on_identity = 0x454545;
-    border_on_secret = 0xC2C4C4;
-    action_on_identity = 0xF4F4F4;
-    action_on_identity_hover = 0xD6D7D7;
-    action_on_secret = 0x272727;
-    action_on_secret_hover = 0x454545;
-    focus = 0x90A9B7;
-    focus_on_secret = 0x272727;
-    switch_off = 0x8A8C8C;
-    pin_password = 0xEFD09E;
-    pin_note = 0xD2D8B3;
-    pin_wifi = 0x90A9B7;
-    pin_misaligned = 0xD4AA7D;
-    pin_secret = 0x272727;
-    pin_secret_division = 0x4C4C4C;
-    pin_setting = 0xC9CACA;
-    pin_track = 0xD3D5D5;
-    pin_hole = 0x1A1A1A;
-    spring = 0xC9CACA;
-    spring_line = 0x9A9D9D;
-    metal = 0xC9CACA;
+    surface_navigation = 0x1F1F1F, 0xDADDDD, 0x161616;
+    surface_identity = 0x272727, 0xF3F4F4, 0x1F1F1F;
+    surface_secret = 0xE6E7E7, 0xE1E4E4, 0x333535;
+    surface_raised_identity = 0x363636, 0xFFFFFF, 0x303030;
+    surface_raised_secret = 0xF7F7F7, 0xFFFFFF, 0x434545;
+    surface_hover = 0x2B2B2B, 0xCFD3D3, 0x232323;
+    text_on_identity = 0xF4F4F4, 0x272727, 0xF4F4F4;
+    text_on_identity_muted = 0xABABAB, 0x5C5C5C, 0xABABAB;
+    text_on_secret = 0x272727, 0x272727, 0xF4F4F4;
+    text_on_secret_muted = 0x5C5C5C, 0x565656, 0xBDBDBD;
+    text_on_pin = 0x272727, 0x272727, 0x272727;
+    text_on_action_identity = 0x272727, 0xF4F4F4, 0x272727;
+    text_on_action_secret = 0xF4F4F4, 0xF4F4F4, 0x272727;
+    border_on_identity = 0x454545, 0xBFC3C3, 0x454545;
+    border_on_secret = 0xC2C4C4, 0xBFC3C3, 0x5A5D5D;
+    action_on_identity = 0xF4F4F4, 0x272727, 0xF4F4F4;
+    action_on_identity_hover = 0xD6D7D7, 0x454545, 0xD6D7D7;
+    action_on_secret = 0x272727, 0x272727, 0xF4F4F4;
+    action_on_secret_hover = 0x454545, 0x454545, 0xD6D7D7;
+    focus = 0x90A9B7, 0x47697C, 0x90A9B7;
+    focus_on_secret = 0x272727, 0x272727, 0xF4F4F4;
+    switch_off = 0x8A8C8C, 0x8A8C8C, 0x7A7D7D;
+    pin_password = 0xEFD09E, 0xEFD09E, 0xEFD09E;
+    pin_note = 0xD2D8B3, 0xD2D8B3, 0xD2D8B3;
+    pin_wifi = 0x90A9B7, 0xA9BFCB, 0x90A9B7;
+    mark_password = 0xEFD09E, 0x8F6414, 0xEFD09E;
+    mark_note = 0xD2D8B3, 0x626B2E, 0xD2D8B3;
+    mark_wifi = 0x90A9B7, 0x47697C, 0x90A9B7;
+    pin_misaligned = 0xD4AA7D, 0xD4AA7D, 0xD4AA7D;
+    pin_secret = 0x272727, 0x272727, 0x141414;
+    pin_secret_division = 0x4C4C4C, 0x4C4C4C, 0x5C5C5C;
+    pin_setting = 0xC9CACA, 0xCDD0D0, 0xC9CACA;
+    pin_track = 0xD3D5D5, 0xCFD3D3, 0x434545;
+    pin_hole = 0x1A1A1A, 0xDDE0E0, 0x141414;
+    spring = 0xC9CACA, 0xB9BCBC, 0xC9CACA;
+    spring_line = 0x9A9D9D, 0x9A9D9D, 0x9A9D9D;
+    metal = 0xC9CACA, 0xBFC3C3, 0xC9CACA;
 }
 
 pub fn overlay() -> Color {

@@ -1,7 +1,7 @@
 use rune::{El, ScrollSpec, Tx, col, text};
 
 use super::{backdrop, gap, setting};
-use crate::core::settings::{Order, Start};
+use crate::core::settings::{Order, Start, Theme};
 use crate::ui::components::{Side, Tone, button, name_side, segmented, split, stepper, switch};
 use crate::ui::dialog::Dialog;
 use crate::ui::state::State;
@@ -25,6 +25,24 @@ pub fn view(state: &State) -> El {
         .h_full()
         .scroll(ScrollSpec::default())
         .child(split(name_side().h(72.0).px(24.0).justify_center().child(title), rune::el()))
+        .child(setting(
+            "Tema",
+            segmented(
+                "theme",
+                "Tema",
+                &[
+                    (Theme::Contrast, "Contraste"),
+                    (Theme::Light, "Claro"),
+                    (Theme::Dark, "Escuro"),
+                    (Theme::System, "Do sistema"),
+                ],
+                settings.theme,
+                |s, theme| {
+                    s.settings.theme = theme;
+                    s.save_settings();
+                },
+            ),
+        ))
         .child(setting(
             "Tamanho do texto",
             stepper(side, "text-size", "Tamanho do texto", &format!("{} px", settings.text_size), |s, by| {

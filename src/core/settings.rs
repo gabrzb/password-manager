@@ -38,6 +38,16 @@ pub enum Start {
     LastPage,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum Theme {
+    #[default]
+    Contrast,
+    Light,
+    Dark,
+    /// Light or dark, as the desktop is.
+    System,
+}
+
 /// Plain text on disk: never put a secret here.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -53,6 +63,7 @@ pub struct Settings {
     pub start: Start,
     /// Where the last session ended, kept only for `Start::LastPage`.
     pub last_page: Page,
+    pub theme: Theme,
     pub text_size: u32,
     pub reduce_motion: bool,
     pub password_length: usize,
@@ -102,6 +113,7 @@ impl Default for Settings {
             order: Order::Name,
             start: Start::Home,
             last_page: Page::Home,
+            theme: Theme::Contrast,
             text_size: 14,
             reduce_motion: false,
             password_length: 18,

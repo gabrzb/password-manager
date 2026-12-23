@@ -29,7 +29,7 @@ pub fn view(session: &Session) -> El {
 }
 
 fn deleted_row(id: Id, entry: &Entry, days: i64) -> El {
-    let (ink, name) = (theme::text_on_secret(), &entry.name);
+    let (ink, name) = (theme::text_on_pin(), &entry.name);
     let detail = text(format::detail(entry)).font(BODY).color(ink.alpha(0.78));
     let pin = row()
         .h(theme::CONTROL_HEIGHT)
@@ -52,7 +52,7 @@ fn deleted_row(id: Id, entry: &Entry, days: i64) -> El {
         .gap(12.0)
         .center_y()
         .child(el().w(120.0).h(theme::CONTROL_HEIGHT).corners([0.0, round, round, 0.0]).fill(theme::pin_secret()))
-        .child(text(left).font(BODY).color(ink))
+        .child(text(left).font(BODY).color(theme::text_on_secret()))
         .child(el().grow(1.0))
         .child(
             button(Tone::QuietOnSecret, "restore", None, "Restaurar")

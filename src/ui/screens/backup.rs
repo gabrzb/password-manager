@@ -107,7 +107,7 @@ fn copy_row(backup: &Backup, when: &str) -> El {
         Copy::OtherPassword => ("Proteção antiga".into(), true),
         Copy::Corrupt => ("Arquivo corrompido".into(), false),
     };
-    let ink = theme::text_on_secret();
+    let ink = theme::text_on_pin();
     let pin = row()
         .h(theme::CONTROL_HEIGHT)
         .px(16.0)

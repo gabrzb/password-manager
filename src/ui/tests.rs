@@ -9,7 +9,7 @@ use super::dialog::Dialog;
 use super::state::{Page, Screen, State};
 use super::{demo, screens, spec, view};
 use crate::core::model::{Content, Item, Kind};
-use crate::core::settings::{Order, Settings, Start};
+use crate::core::settings::{Order, Settings, Start, Theme};
 use crate::core::testing::{LIGHT, OTHER, PASSWORD, TempDir};
 use crate::core::vault::Vault;
 use crate::core::vault::retention::Keep;
@@ -822,6 +822,20 @@ fn a_key_file_guards_the_vault_until_it_is_dropped() {
     app.click("lock");
     assert!(app.rt.find("key-file").is_none());
     assert!(enter(&mut app));
+}
+
+#[test]
+fn the_theme_follows_the_choice_and_the_system() {
+    let mut app = App::open(Vec::new());
+    let mut identity = |choice| {
+        app.rt.update(move |s, _| s.settings.theme = choice);
+        app.frame();
+        super::theme::surface_identity()
+    };
+    let (contrast, light, dark) = (identity(Theme::Contrast), identity(Theme::Light), identity(Theme::Dark));
+    assert!(contrast != light && light != dark && contrast != dark);
+    // The test window says the system is dark.
+    assert!(identity(Theme::System) == dark);
 }
 
 #[test]

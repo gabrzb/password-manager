@@ -177,7 +177,7 @@ pub fn view(state: &State, session: &Session, dialog: &Dialog) -> El {
             text(notice.text.clone())
                 .key("dialog-error")
                 .font(BODY)
-                .color(ink)
+                .color(theme::text_on_pin())
                 .wrap()
                 .live_region(rune::LiveRegion::Assertive)
                 .padding(12.0)
