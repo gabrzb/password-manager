@@ -60,8 +60,16 @@ pub fn view(state: &State) -> El {
                 .child(text("Lacre").font(TITLE).color(theme::text_on_identity())),
         )
         .child(el().grow(1.0))
-        .child(text(title).font(DISPLAY).color(theme::text_on_identity()).mb(32.0))
-        .child(list.max_h(400.0).scroll(ScrollSpec::default()))
+        .child(text(title).font(DISPLAY).color(theme::text_on_identity()).mb(if first { 12.0 } else { 32.0 }))
+        .child(if first {
+            text("O cofre é um arquivo cifrado que fica só neste computador. A senha dele não tem recuperação.")
+                .font(BODY)
+                .color(theme::text_on_identity_muted())
+                .wrap()
+                .max_w(380.0)
+        } else {
+            list.max_h(400.0).scroll(ScrollSpec::default())
+        })
         .child(
             row()
                 .gap(12.0)

@@ -1,5 +1,6 @@
 use rune::{Cx, El, Tx, col, icon, row, text};
 
+use super::blank;
 use super::entries::{glyph, pin_color};
 use crate::core::model::Kind;
 use crate::ui::components::{Pin, Side, Tone, button, icon_button, lock_row, search_field};
@@ -71,8 +72,12 @@ fn pending(session: &Session) -> El {
     let (warnings, total) = (session.problems.len(), session.total(Some(Kind::Password)));
     let side = col().w(360.0).h_full().gap(16.0).justify_center();
     if total == 0 {
+        let title = if session.total(None) == 0 { "Cofre vazio" } else { "Nenhuma senha" };
         return side
-            .child(text("Cofre vazio").font(DISPLAY).color(theme::text_on_identity()).wrap())
+            .child(text(title).font(DISPLAY).color(theme::text_on_identity()).wrap())
+            .child(
+                text("Crie a primeira senha ou traga as do navegador.").font(BODY).color(theme::text_on_identity_muted()),
+            )
             .child(
                 button(Tone::PrimaryOnIdentity, "import", None, "Importar CSV")
                     .w_fit()
@@ -106,12 +111,7 @@ fn pending(session: &Session) -> El {
 fn used(session: &Session) -> El {
     let mut list = col().key("used").grow(1.0).min_w(0.0).h_full().justify_center();
     if session.used.is_empty() {
-        return list.child(
-            text("Os registros que você usar aparecem aqui até o cofre ser bloqueado.")
-                .font(BODY)
-                .color(theme::text_on_identity_muted())
-                .wrap(),
-        );
+        return list.child(blank("Usados agora", "Os registros que você usar aparecem aqui até o cofre ser bloqueado."));
     }
     let zone = jiff::tz::TimeZone::system();
     for (id, at) in session.used.iter().take(SHOWN_USED) {

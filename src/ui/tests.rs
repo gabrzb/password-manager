@@ -681,3 +681,17 @@ fn an_entry_dropped_on_a_row_joins_its_folder() {
     app.frame();
     assert_eq!(folder(&app, 1), folder(&app, 3));
 }
+
+#[test]
+fn the_old_page_fades_away_over_the_new_one() {
+    let mut app = App::open(demo::items());
+    let (x, y) = app.rt.find("page-Backup").unwrap();
+    app.rt.pointer_down(x, y);
+    app.rt.pointer_up(x, y);
+    app.rt.frame(0.02);
+    assert!(app.rt.presented("Backup-false").is_some());
+    let leaving = |app: &App| !app.rt.scene.exiting().is_empty();
+    assert!(leaving(&app));
+    app.film("Backup-false", 30);
+    assert!(!leaving(&app));
+}
