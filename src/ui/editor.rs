@@ -108,6 +108,12 @@ impl Editor {
         }
     }
 
+    pub fn draft(&self, now: i64) -> Entry {
+        let entry = self.entry(now);
+        let name = if entry.name.is_empty() { "Sem título" } else { &entry.name };
+        Entry { name: format!("{name} (rascunho)"), created: now, ..entry }
+    }
+
     fn entry(&self, now: i64) -> Entry {
         let content = self.content();
         let original = self.original.as_ref();

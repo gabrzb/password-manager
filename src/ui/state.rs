@@ -172,6 +172,7 @@ impl State {
     }
 
     pub fn show(&mut self, screen: Screen) {
+        self.busy = false;
         self.screen = screen;
         self.form = Form::default();
         self.dialog = None;

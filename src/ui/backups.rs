@@ -188,6 +188,7 @@ impl State {
         if self.quitting {
             return true;
         }
+        self.keep_draft();
         let waiting = self.back_up_on_close();
         if self.session.is_some() {
             self.close_session(tx);
