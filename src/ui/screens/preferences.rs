@@ -1,7 +1,7 @@
 use rune::{El, ScrollSpec, Tx, col, text};
 
 use super::{backdrop, gap, setting};
-use crate::core::settings::Order;
+use crate::core::settings::{Order, Start};
 use crate::ui::components::{Side, Tone, button, disabled, name_side, segmented, split, stepper, switch};
 use crate::ui::dialog::Dialog;
 use crate::ui::state::State;
@@ -48,6 +48,19 @@ pub fn view(state: &State) -> El {
                 settings.order,
                 |s, order| {
                     s.settings.order = order;
+                    s.save_settings();
+                },
+            ),
+        ))
+        .child(setting(
+            "Ao abrir o cofre, mostrar",
+            segmented(
+                "start-page",
+                "Ao abrir o cofre, mostrar",
+                &[(Start::Home, "Geral"), (Start::Passwords, "Senhas"), (Start::LastPage, "Última página")],
+                settings.start,
+                |s, start| {
+                    s.settings.start = start;
                     s.save_settings();
                 },
             ),

@@ -165,6 +165,7 @@ impl State {
     }
 
     pub fn close_session(&mut self, tx: &mut Tx) {
+        self.remember_page();
         self.session = None;
         self.editor = Editor::default();
         self.form = Form::default();
