@@ -47,11 +47,11 @@ pub fn problems(items: &[(Id, Item)], strength: &Strength) -> HashMap<Id, Proble
 
 fn password(item: &Item) -> Option<(&Entry, &str)> {
     match item {
-        Item::Entry(entry) => match &entry.content {
+        Item::Entry(entry) if entry.deleted.is_none() => match &entry.content {
             Content::Password { password, .. } if !password.is_empty() => Some((entry, password)),
             _ => None,
         },
-        Item::Folder { .. } => None,
+        _ => None,
     }
 }
 

@@ -185,7 +185,8 @@ fn creates_edits_and_deletes_an_entry_with_the_interface() {
     app.frame();
     app.click("opened-delete");
     app.click("dialog-confirm");
-    assert!(Vault::open(&path, PASSWORD).unwrap().items().unwrap().is_empty());
+    let left = Vault::open(&path, PASSWORD).unwrap().items().unwrap();
+    assert!(matches!(left.as_slice(), [(_, Item::Entry(entry))] if entry.deleted.is_some()));
 }
 
 #[test]
@@ -764,4 +765,52 @@ fn changing_a_password_keeps_the_old_one_until_it_is_cleared() {
     app.click("opened-history");
     app.click("dialog-confirm");
     assert!(history(&app).is_empty());
+}
+
+#[test]
+fn the_trash_hides_restores_and_finally_drops_entries() {
+    let mut app = App::open(demo::items());
+    let ids = |app: &App| -> Vec<u8> {
+        let on_disk = Vault::open(&app.state().path, PASSWORD).unwrap().items().unwrap();
+        on_disk.iter().map(|(id, _)| id[0]).collect()
+    };
+    let used = |app: &App| app.state().session.as_ref().unwrap().total(None);
+    app.rt.update(|s, _| {
+        s.session.as_mut().unwrap().open_entry([5; 16], true);
+        for n in [2, 5, 7] {
+            assert!(s.trash_entry([n; 16]));
+        }
+        let session = s.session.as_ref().unwrap();
+        assert!(session.open.is_none() && session.used.is_empty());
+        // The twin of a deleted repeated password is no longer a repetition.
+        assert!(session.problems.is_empty());
+    });
+    assert_eq!(used(&app), 6);
+    app.frame();
+    app.click("page-Lixeira");
+    let key = |n: u8, button: &str| format!("deleted-{}/{button}", super::format::hex(&[n; 16]));
+
+    app.click(&key(5, "restore"));
+    assert_eq!(used(&app), 7);
+    app.click(&key(2, "purge"));
+    assert!(ids(&app).contains(&2), "purging asks first");
+    app.click("dialog-confirm");
+    assert!(!ids(&app).contains(&2) && ids(&app).contains(&7));
+
+    app.rt.update(|s, _| {
+        let mut entry = s.session.as_ref().unwrap().entry(&[7; 16]).unwrap().clone();
+        entry.deleted = entry.deleted.map(|at| at - 30 * 24 * 60 * 60);
+        s.apply(vec![([7; 16], Item::Entry(entry))], &[]);
+    });
+    assert!(ids(&app).contains(&7));
+    app.click("page-Senhas");
+    app.click("page-Lixeira");
+    assert!(!ids(&app).contains(&7), "thirty days are over");
+
+    app.rt.update(|s, _| assert!(s.trash_entry([8; 16])));
+    app.frame();
+    app.click("empty-trash");
+    app.click("dialog-confirm");
+    assert!(!ids(&app).contains(&8));
+    assert_eq!(used(&app), 6);
 }

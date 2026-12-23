@@ -55,5 +55,6 @@ pub fn login(name: &str, password: &str) -> Item {
         },
         ignored: false,
         history: Vec::new(),
+        deleted: None,
     })
 }

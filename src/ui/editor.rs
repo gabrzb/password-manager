@@ -127,6 +127,7 @@ impl Editor {
                 entry.ignored && entry.content.password() == content.password()
             }),
             history: original.map_or(Vec::new(), |entry| entry.history_after(&content, now)),
+            deleted: None,
             content,
         }
     }

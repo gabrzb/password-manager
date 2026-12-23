@@ -1,6 +1,6 @@
 use rune::{El, ScrollSpec, Tx, col, el, row, text};
 
-use crate::core::model::{Id, Kind};
+use crate::core::model::{Id, Kind, TRASH_DAYS};
 use crate::ui::components::{Side, Tone, button, disabled, field, icon_button, labeled};
 use crate::ui::dialog::Dialog;
 use crate::ui::{format, icons};
@@ -24,8 +24,24 @@ pub fn view(state: &State, session: &Session, dialog: &Dialog) -> El {
     let (title, body, confirm) = match dialog {
         Dialog::DeleteEntry(id) => (
             format!("Excluir {}?", name(id)),
-            "O registro some deste cofre e dos próximos backups.".to_string(),
+            format!("O registro fica {TRASH_DAYS} dias na Lixeira e depois some de vez."),
             "Excluir",
+        ),
+        Dialog::Purge(id) => (
+            format!("Excluir {} de vez?", name(id)),
+            "Não dá para desfazer. Só os backups já gravados ainda podem ter este registro.".into(),
+            "Excluir de vez",
+        ),
+        Dialog::EmptyTrash => (
+            "Esvaziar a Lixeira?".into(),
+            format!(
+                "{} de vez. Não dá para desfazer.",
+                match session.trash().len() {
+                    1 => "1 registro some".to_string(),
+                    n => format!("{n} registros somem"),
+                }
+            ),
+            "Esvaziar",
         ),
         Dialog::History(id) => {
             fields.push(old_passwords(session, *id));
@@ -142,7 +158,7 @@ pub fn view(state: &State, session: &Session, dialog: &Dialog) -> El {
                 .fill(theme::pin_misaligned()),
         );
     }
-    let cancel = button(Tone::QuietOnSecret, "dialog-cancel", None, "Cancelar");
+    let cancel = button(Tone::QuietOnSecret, "dialog-cancel", None, if matches!(dialog, Dialog::History(_)) { "Fechar" } else { "Cancelar" });
     let cancel = if state.busy {
         disabled(cancel)
     } else {

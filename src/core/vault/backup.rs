@@ -90,7 +90,7 @@ impl Vault {
         }
         match read_items(copy, &self.key) {
             Ok(items) => State::Intact {
-                entries: items.iter().filter(|(_, i)| matches!(i, Item::Entry(_))).count(),
+                entries: items.iter().filter(|(_, i)| matches!(i, Item::Entry(entry) if entry.deleted.is_none())).count(),
             },
             Err(_) => State::Corrupt,
         }

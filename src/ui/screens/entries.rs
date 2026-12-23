@@ -444,7 +444,7 @@ fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, order: usi
         right = right.child(closed_secret(cells, false));
     }
     if let Some(warning) = warning {
-        right = right.child(text(warning).font(BODY).color(ink).a11y_hidden());
+        right = right.child(text(warning).font(BODY).color(ink).truncate().shrink().a11y_hidden());
     }
     right = right.child(el().grow(1.0));
     if selected.is_none() {

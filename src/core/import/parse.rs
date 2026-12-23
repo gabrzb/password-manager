@@ -144,6 +144,7 @@ fn draft(format: &Format, row: &Row, now: i64) -> Option<Draft> {
             content,
             ignored: false,
             history: Vec::new(),
+            deleted: None,
         },
         has_extras,
     })

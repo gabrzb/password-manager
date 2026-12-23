@@ -19,6 +19,8 @@ const LARGEST_CSV: u64 = 64 * 1024 * 1024;
 pub enum Dialog {
     DeleteEntry(Id),
     History(Id),
+    Purge(Id),
+    EmptyTrash,
     NewFolder(Kind),
     RenameFolder(Id, Kind),
     DeleteFolder(Id, Kind),
@@ -51,6 +53,9 @@ impl State {
             Screen::Login => self.lock(tx),
             _ => {
                 self.show(screen);
+                if screen == Screen::Page(Page::Trash) {
+                    self.drop_expired();
+                }
                 if screen == Screen::Page(Page::Backup) {
                     self.refresh_backups();
                 }
@@ -70,8 +75,20 @@ impl State {
         match dialog {
             Dialog::Discard(screen) => self.leave_to(screen, tx),
             Dialog::DeleteEntry(id) => {
+                if self.trash_entry(id) {
+                    self.tell("Registro na lixeira");
+                }
+            }
+            Dialog::Purge(id) => {
                 if self.apply(Vec::new(), &[id]) {
-                    self.tell("Registro excluído");
+                    self.tell("Registro excluído de vez");
+                }
+            }
+            Dialog::EmptyTrash => {
+                let all: Vec<Id> =
+                    self.session.iter().flat_map(|session| session.trash()).map(|(id, _)| id).collect();
+                if self.apply(Vec::new(), &all) {
+                    self.tell("Lixeira vazia");
                 }
             }
             Dialog::History(id) => self.clear_history(id),
@@ -88,6 +105,36 @@ impl State {
             Dialog::Restore(backup) => self.restore(backup),
             Dialog::DeleteVault => self.delete_vault(),
             Dialog::MoveTo(_) => {}
+        }
+    }
+
+    fn set_deleted(&mut self, id: Id, deleted: Option<i64>) -> bool {
+        let Some(entry) = self.session.as_ref().and_then(|session| session.entry(&id)) else { return false };
+        let entry = Entry { deleted, ..entry.clone() };
+        self.apply(vec![(id, Item::Entry(entry))], &[])
+    }
+
+    pub fn trash_entry(&mut self, id: Id) -> bool {
+        self.set_deleted(id, Some(Timestamp::now().as_second()))
+    }
+
+    pub fn restore_entry(&mut self, id: Id) {
+        if self.set_deleted(id, None) {
+            self.tell("Registro restaurado");
+        }
+    }
+
+    pub fn drop_expired(&mut self) {
+        let now = Timestamp::now().as_second();
+        let Some(session) = &self.session else { return };
+        let due: Vec<Id> = session
+            .trash()
+            .into_iter()
+            .filter(|(_, entry)| entry.days_left(now) == Some(0))
+            .map(|(id, _)| id)
+            .collect();
+        if !due.is_empty() {
+            self.apply(Vec::new(), &due);
         }
     }
 

@@ -40,6 +40,7 @@ pub enum Page {
     Generator,
     Backup,
     Security,
+    Trash,
     Preferences,
 }
 
@@ -220,6 +221,7 @@ impl State {
         self.last_activity = Timestamp::now();
         self.show(Screen::Page(Page::Home));
         self.refresh_backups();
+        self.drop_expired();
     }
 
     /// Writes to disk first; memory only changes when the vault accepted it.
@@ -337,7 +339,6 @@ impl Session {
             self.strength.remove(id);
         }
         self.items.retain(|(id, _)| !delete.contains(id));
-        self.used.retain(|(id, _)| !delete.contains(id));
         self.strength.extend(health::strength(&save));
         for (id, item) in save {
             match self.items.iter_mut().find(|(known, _)| *known == id) {
@@ -345,7 +346,9 @@ impl Session {
                 None => self.items.push((id, item)),
             }
         }
-        if self.open.is_some_and(|id| self.entry(&id).is_none()) {
+        let live: HashSet<Id> = self.entries().map(|(id, _)| *id).collect();
+        self.used.retain(|(id, _)| live.contains(id));
+        if self.open.is_some_and(|id| !live.contains(&id)) {
             self.close_entry();
         }
         self.problems = health::problems(&self.items, &self.strength);
@@ -406,11 +409,26 @@ impl Session {
         })
     }
 
+    /// Entries in use: the ones in the trash are left out.
     pub fn entries(&self) -> impl Iterator<Item = (&Id, &Entry)> {
         self.items.iter().filter_map(|(id, item)| match item {
-            Item::Entry(entry) => Some((id, entry)),
-            Item::Folder { .. } => None,
+            Item::Entry(entry) if entry.deleted.is_none() => Some((id, entry)),
+            _ => None,
         })
+    }
+
+    /// Most recently deleted first.
+    pub fn trash(&self) -> Vec<(Id, &Entry)> {
+        let mut all: Vec<_> = self
+            .items
+            .iter()
+            .filter_map(|(id, item)| match item {
+                Item::Entry(entry) if entry.deleted.is_some() => Some((*id, entry)),
+                _ => None,
+            })
+            .collect();
+        all.sort_by_key(|(id, entry)| (std::cmp::Reverse(entry.deleted), *id));
+        all
     }
 
     pub fn folders(&self, wanted: Kind) -> impl Iterator<Item = (&Id, &str)> {
