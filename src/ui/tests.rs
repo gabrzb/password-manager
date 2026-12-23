@@ -704,3 +704,17 @@ fn the_old_page_fades_away_over_the_new_one() {
     app.film("Backup-false", 30);
     assert!(!leaving(&app));
 }
+
+#[test]
+fn a_shown_password_hides_itself_but_a_note_stays() {
+    let mut app = App::open(demo::items());
+    for (n, seconds, still_shown) in [(3, 29, true), (3, 31, false), (8, 31, true)] {
+        app.rt.update(move |s, _| {
+            let session = s.session.as_mut().unwrap();
+            session.open_entry([n; 16], true);
+            session.shown_at = Timestamp::now() - SignedDuration::from_secs(seconds);
+        });
+        app.settle();
+        assert_eq!(app.state().session.as_ref().unwrap().shown, still_shown, "{n} after {seconds} s");
+    }
+}

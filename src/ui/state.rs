@@ -93,6 +93,7 @@ pub struct Session {
     pub problems: HashMap<Id, Problem>,
     pub open: Option<Id>,
     pub shown: bool,
+    pub shown_at: Timestamp,
     pub hovered_line: Option<usize>,
     pub collapsed: HashSet<Option<Id>>,
     /// A folder just opened: its rows are drawn flat once, then grow.
@@ -306,6 +307,7 @@ impl Session {
             vault: Arc::new(Mutex::new(vault)),
             open: None,
             shown: false,
+            shown_at: Timestamp::UNIX_EPOCH,
             hovered_line: None,
             collapsed: HashSet::new(),
             stretched: None,
@@ -380,6 +382,7 @@ impl Session {
         self.open = Some(id);
         self.shown = shown;
         if shown {
+            self.shown_at = Timestamp::now();
             self.mark_used(id);
         }
     }
