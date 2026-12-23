@@ -1,14 +1,23 @@
 #!/usr/bin/env bash
-# Usage: ./check-offline.sh (opens the window for 5 seconds; needs a graphical session)
+# Usage: ./check-offline.sh [--crates-only]
+# Without the flag it also opens the window for 5 seconds, which needs a graphical session.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 forbidden='^(rune-http|rune-update|rune-ui-http|rune-ui-update|reqwest|hyper|ureq|curl|rustls|native-tls|openssl|tokio|quinn|h2)$'
-crates=$(cargo tree --locked -e normal --prefix none --format '{lib}' | sed 's/ (\*)$//' | tr _ - | sort -u)
-grep -qx rune <<<"$crates" || { echo "FAILED: could not read the dependency tree" >&2; exit 1; }
-if grep -E "$forbidden" <<<"$crates"; then
-    echo "FAILED: network crate in the release build" >&2
-    exit 1
+# Each platform pulls its own crates, so each one is checked.
+for target in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-apple-darwin aarch64-apple-ios \
+    aarch64-linux-android; do
+    crates=$(cargo tree --locked -e normal --target "$target" --prefix none --format '{lib}' | sed 's/ (\*)$//' | tr _ - | sort -u)
+    grep -qx rune <<<"$crates" || { echo "FAILED: could not read the dependency tree for $target" >&2; exit 1; }
+    if grep -E "$forbidden" <<<"$crates"; then
+        echo "FAILED: network crate in the $target build" >&2
+        exit 1
+    fi
+done
+if [ "${1:-}" = --crates-only ]; then
+    echo "OK: no network crates"
+    exit 0
 fi
 
 cargo build --release --locked
