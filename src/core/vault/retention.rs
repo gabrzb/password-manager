@@ -6,7 +6,6 @@ use jiff::{Timestamp, ToSpan, ZonedDateTime};
 const DAYS: usize = 7;
 const WEEKS: usize = 4;
 const MONTHS: usize = 12;
-const DAILY_HOUR: i8 = 9;
 
 /// Keeps everything from the last 48 hours, then the newest of each recent day, week and month.
 pub fn expired(backups: &[Timestamp], now: Timestamp, zone: &TimeZone) -> Vec<Timestamp> {
@@ -24,9 +23,9 @@ pub fn expired(backups: &[Timestamp], now: Timestamp, zone: &TimeZone) -> Vec<Ti
     newest_first
 }
 
-/// True when no backup was made since the last 09:00.
-pub fn is_due(last: Option<Timestamp>, now: &ZonedDateTime) -> Result<bool, jiff::Error> {
-    let today = now.date().at(DAILY_HOUR, 0, 0, 0).to_zoned_datetime(now.time_zone().clone())?;
+/// True when no backup was made since the clock last struck `hour`.
+pub fn is_due(last: Option<Timestamp>, now: &ZonedDateTime, hour: i8) -> Result<bool, jiff::Error> {
+    let today = now.date().at(hour.clamp(0, 23), 0, 0, 0).to_zoned_datetime(now.time_zone().clone())?;
     let slot = if *now < today { today.checked_sub(1.day())? } else { today };
     Ok(last.is_none_or(|at| at < slot.timestamp()))
 }
@@ -67,9 +66,15 @@ mod tests {
     }
 
     #[test]
-    fn due_once_per_day_from_nine() {
-        let due = |last: &str, now: &str| is_due(Some(at(last).timestamp()), &at(now)).unwrap();
-        assert!(is_due(None, &at("2026-12-22T03:00")).unwrap());
+    fn due_once_per_day_from_the_chosen_hour() {
+        let due_at = |hour, last: &str, now: &str| is_due(Some(at(last).timestamp()), &at(now), hour).unwrap();
+        assert!(due_at(22, "2026-12-22T09:00", "2026-12-22T22:00"));
+        assert!(!due_at(22, "2026-12-21T22:00", "2026-12-22T21:59"));
+        assert!(due_at(0, "2026-12-21T23:59", "2026-12-22T00:00"));
+        assert!(due_at(99, "2026-12-22T09:00", "2026-12-22T23:00"), "a broken setting must not crash");
+
+        let due = |last: &str, now: &str| due_at(9, last, now);
+        assert!(is_due(None, &at("2026-12-22T03:00"), 9).unwrap());
         assert!(!due("2026-12-22T08:00", "2026-12-22T08:59"));
         assert!(due("2026-12-22T08:00", "2026-12-22T09:00"));
         assert!(!due("2026-12-22T09:00", "2026-12-22T23:00"));

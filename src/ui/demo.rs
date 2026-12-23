@@ -120,6 +120,12 @@ pub static SCENES: &[(&str, fn(&mut State))] = &[
         open(s, Page::Backup);
         s.settings.remember(&s.path.clone()).backup_folder = Some("/run/media/marina/HD externo".into());
     }),
+    ("autobackup", |s| {
+        open(s, Page::Backup);
+        let known = s.settings.remember(&s.path.clone());
+        known.backup_folder = Some("/run/media/marina/HD externo".into());
+        known.automatic_backup = true;
+    }),
     ("nobackup", |s| open(s, Page::Backup)),
     ("security", |s| open(s, Page::Security)),
     ("preferences", |s| open(s, Page::Preferences)),
