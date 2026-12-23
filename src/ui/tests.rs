@@ -268,7 +268,16 @@ fn a_failed_backup_is_reported_and_does_not_trap_the_user() {
 #[test]
 fn locks_after_the_idle_time() {
     let mut app = App::open(demo::items());
-    app.rt.update(|s, _| s.last_activity = Timestamp::now() - SignedDuration::from_mins(4));
+    app.rt.update(|s, _| {
+        s.settings.lock_after_minutes = None;
+        s.last_activity = Timestamp::now() - SignedDuration::from_hours(24);
+    });
+    app.settle();
+    assert!(app.state().session.is_some(), "never means never");
+    app.rt.update(|s, _| {
+        s.settings.lock_after_minutes = Some(5);
+        s.last_activity = Timestamp::now() - SignedDuration::from_mins(4);
+    });
     app.settle();
     assert!(app.state().session.is_some());
     app.rt.update(|s, _| s.last_activity = Timestamp::now() - SignedDuration::from_mins(5));
