@@ -1,5 +1,5 @@
 pub mod backup;
-mod partial;
+pub(crate) mod partial;
 pub mod restore;
 pub mod retention;
 
