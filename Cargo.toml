@@ -5,6 +5,9 @@ edition = "2024"
 license = "MIT"
 publish = false
 
+[workspace]
+members = ["android"]
+
 [features]
 # Opens an inspection socket: never enable in release builds.
 inspect = ["rune/tooling"]

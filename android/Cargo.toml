@@ -1,0 +1,19 @@
+[package]
+name = "keepo-android"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+inspect = ["keepo/inspect"]
+
+[dependencies]
+keepo = { path = ".." }
+rune = { git = "https://github.com/anomalyco/rune", rev = "080b6271e3f0d3e15b2d7c0a718265217a6a8084", default-features = false }
+
+[lints.rust]
+unsafe_code = "forbid"
