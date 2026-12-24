@@ -2,7 +2,7 @@ use rune::{Cx, El, ScrollSpec, Tx, col, row};
 
 use super::{actions, backdrop, bar, empty, entries, gap, opened, setting};
 use crate::core::model::{Content, Entry, Id, Item, Kind};
-use crate::ui::components::{Side, Tone, button, closed_secret, name_side, search_field, segmented, split, switch};
+use crate::ui::components::{Side, Tone, button, key_on_ring, name_side, search_field, segmented, split, switch};
 use crate::ui::dialog::Dialog;
 use crate::ui::{format, icons};
 use crate::ui::state::{Session, State};
@@ -27,9 +27,9 @@ pub fn view(state: &State, session: &Session, _: &mut Cx<State>) -> El {
         list = list.child(empty(&icons::SHIELD, theme::pin_note(), "Tudo na linha", hint, []).h(260.0));
     } else {
         let current = found.iter().find(|(id, _)| session.open == Some(**id)).unwrap_or(&found[0]);
-        page = page.child(warning(session, *current.0, current.1));
+        page = page.child(warning(state, session, *current.0, current.1));
         for (id, entry) in &found {
-            list = list.child(warning_row(session, **id, entry, id == &current.0));
+            list = list.child(warning_row(state, session, **id, entry, id == &current.0));
         }
     }
     let settings = &state.settings;
@@ -135,12 +135,12 @@ fn password(entry: &Entry) -> Option<&str> {
     }
 }
 
-fn warning(session: &Session, id: Id, entry: &Entry) -> El {
-    let length = password(entry).map_or(0, |password| password.chars().count());
+fn warning(state: &State, session: &Session, id: Id, entry: &Entry) -> El {
+    let teeth = state.teeth(password(entry).unwrap_or_default());
     let secret = row()
         .gap(16.0)
         .center_y()
-        .child(closed_secret(length.min(8), true))
+        .child(key_on_ring(teeth, 96.0, 340.0))
         .child(text(reason(session, id, entry)).font(theme::TITLE).color(theme::text_on_secret()).wrap().grow(1.0));
     let since = jiff::Timestamp::from_second(entry.password_since()).map_or(String::new(), |at| {
         let when = format::day_and_time(at, jiff::Timestamp::now(), &jiff::tz::TimeZone::system());
@@ -167,7 +167,7 @@ fn warning(session: &Session, id: Id, entry: &Entry) -> El {
     )
 }
 
-fn warning_row(session: &Session, id: Id, entry: &Entry, current: bool) -> El {
+fn warning_row(state: &State, session: &Session, id: Id, entry: &Entry, current: bool) -> El {
     let ink = theme::text_on_pin();
     let reason = reason(session, id, entry);
     let mut pin = row()
@@ -176,7 +176,8 @@ fn warning_row(session: &Session, id: Id, entry: &Entry, current: bool) -> El {
         .label(format!("{}, {reason}", entry.name))
         .focusable(true)
         .h(theme::CONTROL_HEIGHT)
-        .px(16.0)
+        .pl(16.0)
+        .pr(24.0)
         .gap(12.0)
         .center_y()
         .corners([theme::RADIUS_PIN, 0.0, 0.0, theme::RADIUS_PIN])
@@ -202,7 +203,7 @@ fn warning_row(session: &Session, id: Id, entry: &Entry, current: bool) -> El {
             .h(48.0)
             .gap(12.0)
             .center_y()
-            .child(closed_secret(16, false))
+            .child(key_on_ring(state.teeth(password(entry).unwrap_or_default()), 40.0, entries::KEY_ROOM))
             .child(text(reason).font(BODY).color(theme::text_on_secret()).a11y_hidden()),
     )
     .key(format!("warning-{}", format::hex(&id)))

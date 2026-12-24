@@ -1,6 +1,6 @@
 use std::f32::consts::{PI, TAU};
 
-use rune::{Color, Curve, Easing, El, LineCap, LineJoin, Path, Shape, Spring, StrokeStyle, canvas, el};
+use rune::{Color, El, LineCap, LineJoin, Path, Shape, Spring, StrokeStyle, canvas, el};
 
 use crate::ui::theme;
 
@@ -139,41 +139,4 @@ pub fn lock_row(width: f32, height: f32, pins: &[Pin], away: f32) -> El {
         .a11y_hidden()
         .child(canvas(back).size(width, height).absolute(0.0, 0.0))
         .child(canvas(front).size(width, height).absolute(0.0, 0.0))
-}
-
-const KEY_START: f32 = 24.0;
-
-pub fn key_cell(width: f32, length: usize) -> f32 {
-    ((width - KEY_START * 2.0) / length.max(1) as f32).min(32.0)
-}
-
-pub fn key_tip(width: f32, length: usize) -> f32 {
-    KEY_START + length as f32 * key_cell(width, length)
-}
-
-pub fn cut_key(width: f32, height: f32, password: &str) -> El {
-    let chars: Vec<char> = password.chars().collect();
-    let (cell, start) = (key_cell(width, chars.len()), KEY_START);
-    const ROUND: f32 = 3.0;
-    let (top, bottom) = (8.0 + ROUND, height - ROUND);
-    let mut edge = vec![[-ROUND, top], [start, top]];
-    for (k, c) in chars.iter().enumerate() {
-        let x = start + k as f32 * cell;
-        let depth = (1 + *c as u32 % 6) as f32 / 6.0 * height * 0.42;
-        notch(&mut edge, x + cell / 2.0, top, cell * 0.42, depth);
-    }
-    let last = key_tip(width, chars.len());
-    for q in 0..=16 {
-        let angle = PI * (q as f32 / 16.0 - 0.5);
-        let middle = (top + bottom) / 2.0;
-        edge.push([last + 28.0 * angle.cos(), middle + (bottom - top) / 2.0 * angle.sin()]);
-    }
-    edge.push([-ROUND, bottom]);
-    let shape = soft(Shape::new(), &Path::new().polygon(edge), ROUND, theme::pin_password());
-    el().key("cut-key").size(width, height).clip_soft(0.0).a11y_hidden().child(
-        canvas(shape)
-            .size(width, height)
-            .absolute(0.0, 0.0)
-            .frame_motion(Curve::tween(0.24, Easing::EASE_OUT)),
-    )
 }

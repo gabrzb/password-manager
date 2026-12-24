@@ -743,7 +743,7 @@ fn the_backup_pin_fills_up() {
 }
 
 #[test]
-fn dragging_the_key_tip_follows_the_pointer_and_keeps_one_password() {
+fn turning_the_dial_changes_the_length_and_keeps_one_password() {
     for text_size in [14, 20] {
         let mut app = App::open(Vec::new());
         app.rt.update(move |s, tx| {
@@ -754,20 +754,30 @@ fn dragging_the_key_tip_follows_the_pointer_and_keeps_one_password() {
         let length = |app: &App| app.state().session.as_ref().unwrap().options.length;
         let previous = app.state().session.as_ref().unwrap().previous.len();
         let before = length(&app);
-        let (x, y) = app.rt.find("key-tip").unwrap();
-        app.rt.pointer_down(x, y);
-        for step in 1..=6 {
-            app.rt.pointer_move(x - 16.0 * step as f32, y);
+        let (x, y) = app.rt.find("dial").unwrap();
+        let mut turn = |degrees: std::ops::RangeInclusive<i32>, back: bool| {
+            let at = |degree: i32| {
+                let angle = (if back { -degree } else { degree } as f32).to_radians();
+                (x + 80.0 * angle.cos(), y + 80.0 * angle.sin())
+            };
+            let (start, end) = (at(*degrees.start()), at(*degrees.end()));
+            app.rt.pointer_down(start.0, start.1);
+            for degree in degrees.step_by(8) {
+                let (x, y) = at(degree);
+                app.rt.pointer_move(x, y);
+                app.frame();
+            }
+            app.rt.pointer_up(end.0, end.1);
             app.frame();
-        }
-        app.rt.pointer_up(x - 96.0, y);
-        app.frame();
-        let tip = app.rt.find("key-tip").unwrap().0;
-        assert!((tip - (x - 96.0)).abs() < 17.0, "{tip} {x}");
-        assert_eq!(length(&app), before - 3);
-        let session = app.state().session.as_ref().unwrap();
-        assert_eq!(session.generated.chars().count(), before - 3);
-        assert_eq!(session.previous.len(), previous + 1);
+            let session = app.state().session.as_ref().unwrap();
+            assert_eq!(session.generated.chars().count(), session.options.length);
+            assert!(!session.trimming);
+            (session.options.length, session.previous.len())
+        };
+        assert_eq!(turn(0..=48, true), (before - 3, previous + 1));
+        assert_eq!(turn(0..=48, false).0, before);
+        assert_eq!(turn(0..=720, true).0, crate::core::generator::MIN_LENGTH);
+        assert_eq!(turn(0..=48, false).0, crate::core::generator::MIN_LENGTH + 3, "no slack after the stop");
     }
 }
 

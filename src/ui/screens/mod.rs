@@ -44,7 +44,7 @@ fn opened(name: &str, color: Color, lines: [&str; 2], mut beside: Option<El>, se
         .key("opened-name")
         .min_h(96.0)
         .pl(28.0)
-        .pr(16.0)
+        .pr(40.0)
         .center_y()
         .corners([48.0, 0.0, 0.0, 48.0])
         .fill(color)

@@ -25,6 +25,7 @@ use crate::core::vault::{Error, Vault};
 /// Longest clipboard life when the user chose "never": Rune always needs a limit.
 const NEVER: Duration = Duration::from_secs(60 * 60 * 24 * 365);
 const KEPT_PASSWORDS: usize = 8;
+const SPIN: f32 = 2.2;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Screen {
@@ -103,6 +104,8 @@ pub struct Session {
     pub backup_shown: usize,
     pub backup_cells: Arc<AtomicUsize>,
     pub trimming: bool,
+    /// Where the generator dial is turned to, in radians.
+    pub dial: f32,
     pub changed: bool,
     pub has_key_file: bool,
     pub next_backup_check: Timestamp,
@@ -284,6 +287,11 @@ impl State {
         });
     }
 
+    /// Teeth of the key that stands for `secret`.
+    pub fn teeth(&self, secret: &str) -> usize {
+        if self.settings.show_real_length { secret.chars().count() } else { 16 }
+    }
+
     pub fn default_options(&self) -> Options {
         Options {
             length: self.settings.password_length,
@@ -315,6 +323,9 @@ impl State {
         match generator::generate(&session.options) {
             Ok(password) => {
                 session.keep_generated(password);
+                if !session.trimming {
+                    session.dial = if session.dial > 0.0 { -SPIN } else { SPIN };
+                }
             }
             Err(e) => self.fail(e.to_string()),
         }
@@ -350,6 +361,7 @@ impl Session {
             backup_shown: BACKUP_CELLS,
             backup_cells: Arc::default(),
             trimming: false,
+            dial: 0.0,
             changed: false,
             next_backup_check: Timestamp::UNIX_EPOCH,
         })

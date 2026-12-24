@@ -1,14 +1,18 @@
-use rune::{Cursor, Cx, Drag, El, Phase, ScrollSpec, Tx, col, el, row, text};
+use std::f32::consts::{PI, TAU};
+
+use rune::{Cursor, Cx, Drag, El, Phase, ScrollSpec, Tx, col, row, text};
 
 use super::blank;
+use crate::core::generator::{MAX_LENGTH, MIN_LENGTH};
 use crate::core::model::Kind;
-use crate::ui::components::{Side, Tone, button, cut_key, icon_button, key_cell, key_tip, segmented, stepper, switch};
+use crate::ui::components::{Side, Tone, button, dial, icon_button, segmented, stepper, switch};
 use crate::ui::state::{Session, State};
 use crate::ui::theme::{self, BODY, DISPLAY, TITLE};
 use crate::ui::{format, icons};
 
 pub fn view(session: &Session, cx: &mut Cx<State>) -> El {
-    let width = cx.window_size().0 - 240.0;
+    let (window, height) = cx.window_size();
+    let width = window - 240.0;
     let options = session.options;
     let toggle = |key: &'static str, label: &'static str, on: bool, flip: fn(&mut Session)| {
         row()
@@ -23,24 +27,7 @@ pub fn view(session: &Session, cx: &mut Cx<State>) -> El {
             .child(text(label).font(BODY).color(theme::text_on_identity()).a11y_hidden())
     };
     let length = session.generated.chars().count();
-    let cell = key_cell(width, session.generated.chars().count());
-    let tip = el()
-        .key("key-tip")
-        .absolute(key_tip(width, length) - 16.0, 0.0)
-        .size(48.0, 150.0)
-        .cursor(Cursor::Grab)
-        .help("Arraste para mudar o tamanho")
-        .a11y_hidden()
-        .on_drag(move |s: &mut State, drag: &mut Drag, _| {
-            let Some(session) = &mut s.session else { return };
-            if drag.phase == Phase::Down {
-                drag.data = session.options.length as f32;
-                session.trimming = false;
-            } else if drag.phase == Phase::Move {
-                let pitch = key_cell(width, drag.data as usize);
-                s.trim((drag.data + drag.dx / pitch).round() as usize);
-            }
-        });
+    let cell = ((width - 48.0) / length.max(1) as f32).min(32.0);
     let mut letters = row().key("letters").pl(24.0).a11y_hidden();
     for c in session.generated.chars() {
         letters = letters.child(
@@ -52,7 +39,7 @@ pub fn view(session: &Session, cx: &mut Cx<State>) -> El {
                 .align_y(rune::Align::Center),
         );
     }
-    let mut characters = row().gap(24.0).center_y();
+    let mut characters = row().gap(24.0).center_y().flex_wrap();
     if !options.by_words {
         characters = characters
             .child(toggle("lower", "Minúsculas", options.lower, |s| s.options.lower ^= true))
@@ -72,9 +59,9 @@ pub fn view(session: &Session, cx: &mut Cx<State>) -> El {
             s.generate();
         },
     );
-    let mut key = el().w(width).h(150.0).child(cut_key(width, 150.0, &session.generated));
+    let mut wheel = dial((height * 0.37).clamp(220.0, 300.0), length, session.dial, session.trimming);
     if !options.by_words {
-        key = key.child(tip);
+        wheel = wheel.cursor(Cursor::Grab).help("Gire para mudar o tamanho").on_drag(turn);
     }
     let machine = col()
         .key("machine")
@@ -87,30 +74,23 @@ pub fn view(session: &Session, cx: &mut Cx<State>) -> El {
                 .child(letters),
         )
         .child(
-            col()
-                .pt(24.0)
-                .pb(24.0)
-                .gap(24.0)
+            row()
+                .padding(24.0)
+                .gap(48.0)
+                .center_y()
                 .fill(theme::surface_identity())
-                .child(key)
+                .child(wheel)
                 .child(
-                    row()
-                        .key("options")
-                        .px(24.0)
-                        .gap(24.0)
-                        .center_y()
-                        .child(characters)
-                        .child(el().grow(1.0))
-                        .child(stepper(
-                            Side::Identity,
-                            "length",
-                            "Tamanho da senha",
-                            &format::size(&options),
-                            |s, by| {
-                                s.change_length(by);
-                                s.generate();
-                            },
-                        )),
+                    col().key("options").grow(1.0).min_w(0.0).gap(32.0).child(characters).child(stepper(
+                        Side::Identity,
+                        "length",
+                        "Tamanho da senha",
+                        &format::size(&options),
+                        |s, by| {
+                            s.change_length(by);
+                            s.generate();
+                        },
+                    )),
                 ),
         );
     col().h_full().fill(theme::surface_identity()).child(machine).child(
@@ -122,6 +102,31 @@ pub fn view(session: &Session, cx: &mut Cx<State>) -> El {
             .child(result(session))
             .child(previous(session)),
     )
+}
+
+/// Clockwise adds characters, and the dial stops with the hand at the shortest and the longest.
+fn turn(s: &mut State, drag: &mut Drag, _: &mut Tx) {
+    const STEP: f32 = TAU / 24.0;
+    let Some(session) = &mut s.session else { return };
+    let angle = (drag.y - drag.h / 2.0).atan2(drag.x - drag.w / 2.0);
+    if drag.phase != Phase::Move {
+        session.trimming = false;
+        drag.data_xy = [angle, 0.0];
+        return;
+    }
+    let [last, pending] = drag.data_xy;
+    let moved = (angle - last + PI).rem_euclid(TAU) - PI;
+    let pending = pending + moved;
+    let steps = (pending / STEP).trunc();
+    let before = session.options.length;
+    let wanted = (before as f32 + steps).clamp(MIN_LENGTH as f32, MAX_LENGTH as f32) as usize;
+    let blocked = (before == MIN_LENGTH && pending < 0.0) || (before == MAX_LENGTH && pending > 0.0);
+    drag.data_xy = [angle, if blocked { 0.0 } else { pending - steps * STEP }];
+    if blocked {
+        return;
+    }
+    session.dial += moved;
+    s.trim(wanted);
 }
 
 fn result(session: &Session) -> El {
@@ -160,7 +165,7 @@ fn result(session: &Session) -> El {
                     },
                 ))
                 .child(
-                    button(Tone::QuietOnIdentity, "again", Some(&icons::DICE_FIVE), "Cortar outra")
+                    button(Tone::QuietOnIdentity, "again", Some(&icons::DICE_FIVE), "Sortear outra")
                         .on_press(|s: &mut State| s.generate()),
                 ),
         )
@@ -189,7 +194,7 @@ fn previous(session: &Session) -> El {
                 .center_y()
                 .child(text(length.clone()).font(BODY).color(theme::text_on_identity()).grow(1.0))
                 .child(
-                    text(format!("Cortada às {:02}:{:02}", time.hour(), time.minute()))
+                    text(format!("Sorteada às {:02}:{:02}", time.hour(), time.minute()))
                         .font(BODY)
                         .color(theme::text_on_identity_muted()),
                 )
