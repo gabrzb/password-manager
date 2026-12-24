@@ -41,6 +41,7 @@ impl State {
         let (path, options) = (self.path.clone(), self.default_options());
         self.busy = true;
         self.notice = None;
+        let visit = self.visit;
         self.run(
             move || {
                 let open = || {
@@ -49,9 +50,9 @@ impl State {
                 };
                 (open(), path, key_file)
             },
-            |state, (result, path, key_file), tx| {
-                // The user may have gone back and picked another vault meanwhile.
-                if state.screen != Screen::Login || state.path != path {
+            move |state, (result, path, key_file), tx| {
+                // The user may have left, or the computer locked, meanwhile.
+                if state.visit != visit {
                     return;
                 }
                 state.busy = false;
@@ -128,9 +129,18 @@ impl State {
         let (target, options) = (path.clone(), self.default_options());
         self.busy = true;
         self.notice = None;
+        let visit = self.visit;
         self.run(
             move || Session::load(Vault::create(&target, &password)?, options),
             move |state, result, tx| {
+                if state.visit != visit {
+                    if result.is_ok() {
+                        state.settings.remember(&path);
+                        state.save_settings();
+                        state.tell("Cofre criado. Abra com a senha que você escolheu");
+                    }
+                    return;
+                }
                 state.busy = false;
                 match result {
                     Ok(session) => {
@@ -167,10 +177,19 @@ impl State {
         self.close_session(tx);
     }
 
+    /// Locks the open vault, or gives up on one still being opened or created.
+    pub fn computer_locked(&mut self, tx: &mut Tx) {
+        if self.session.is_some() {
+            self.lock(tx);
+        } else if self.busy {
+            self.show(if self.screen == Screen::Create { Screen::Vaults } else { self.screen });
+        }
+    }
+
     /// Wayland does not tell a minimized window from one on another desktop: both lock.
     pub fn minimized(&mut self, tx: &mut Tx) {
-        if self.settings.lock_on_minimize && self.session.is_some() {
-            self.lock(tx);
+        if self.settings.lock_on_minimize && (self.session.is_some() || self.busy) {
+            self.computer_locked(tx);
             self.tell("Cofre bloqueado ao minimizar");
         }
     }

@@ -47,11 +47,7 @@ pub fn run() {
         })
         .on_power(|state, event, tx| {
             if matches!(event, PowerEvent::WillSleep | PowerEvent::ScreenLocked) {
-                if state.session.is_some() {
-                    state.lock(tx);
-                } else if state.opening.is_some() {
-                    state.show(Screen::Login);
-                }
+                state.computer_locked(tx);
             }
         })
         .on_quit_request_with_reason(|state, reason, tx| {

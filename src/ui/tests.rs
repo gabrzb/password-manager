@@ -597,6 +597,45 @@ fn the_right_password_turns_the_lock_before_the_vault_shows() {
 }
 
 #[test]
+fn a_vault_never_opens_after_the_computer_locks() {
+    let mut app = App::open(demo::items());
+    app.click("lock");
+    app.type_into("password", PASSWORD);
+    app.press(Key::Enter);
+    assert!(app.state().busy && app.state().session.is_none());
+    app.rt.update(|s, tx| s.computer_locked(tx));
+    app.settle();
+    assert!(app.state().session.is_none() && !app.state().busy);
+    assert_eq!(app.state().screen, Screen::Login);
+    assert!(app.state().form.password.text.is_empty());
+
+    app.type_into("password", PASSWORD);
+    app.press(Key::Enter);
+    let poll = spec().poll.unwrap();
+    while app.state().opening.is_none() {
+        app.rt.update(move |s, tx| {
+            poll(s, 0.0, tx);
+        });
+    }
+    app.rt.update(|s, tx| s.computer_locked(tx));
+    app.settle();
+    assert!(app.state().session.is_none());
+
+    let target = app.dir.0.join("nova.lacre");
+    let created = target.clone();
+    app.rt.update(move |s, tx| {
+        s.show(Screen::Create);
+        s.form.new = TextEdit::new(PASSWORD).secure();
+        s.create_at(created);
+        s.computer_locked(tx);
+    });
+    app.settle();
+    assert!(app.state().session.is_none() && target.exists());
+    assert_eq!(app.state().screen, Screen::Vaults);
+    assert_eq!(app.state().settings.vaults[0].path, target);
+}
+
+#[test]
 fn leaving_while_the_lock_turns_forgets_the_vault() {
     let mut app = App::open(Vec::new());
     app.click("lock");
