@@ -119,7 +119,7 @@ impl Vault {
     }
 
     pub(crate) fn create_with(path: &Path, password: &str, cost: Cost) -> Result<Self, Error> {
-        if !crypto::is_strong(password) {
+        if !crypto::is_strong_master(password) {
             return Err(Error::WeakPassword);
         }
         partial::create_private(path)?;
@@ -200,7 +200,7 @@ impl Vault {
     }
 
     fn change_password_with(&mut self, current: &str, new: &str, cost: Cost) -> Result<(), Error> {
-        if !crypto::is_strong(new) {
+        if !crypto::is_strong_master(new) {
             return Err(Error::WeakPassword);
         }
         self.rekey(current, new, self.key_file.clone(), cost)

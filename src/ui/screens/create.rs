@@ -9,7 +9,7 @@ pub fn view(state: &State) -> El {
     let form = &state.form;
     let strength = if form.new.text.is_empty() {
         "Quatro ou mais palavras que não combinam entre si são fáceis de lembrar e difíceis de adivinhar."
-    } else if !crypto::is_strong(&form.new.text) {
+    } else if !crypto::is_strong_master(&form.new.text) {
         "Fraca. Continue digitando."
     } else {
         "Forte."

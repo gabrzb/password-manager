@@ -8,7 +8,7 @@ pub const MIN_WORDS: usize = 4;
 pub const MAX_WORDS: usize = 9;
 
 /// 2048 Portuguese words without accents (BIP 39), so each one is worth 11 bits.
-const WORDS: &str = include_str!("../../assets/words/pt.txt");
+pub(super) const WORDS: &str = include_str!("../../assets/words/pt.txt");
 const WORD_BITS: usize = 11;
 
 const LOWER: &[u8] = b"abcdefghijklmnopqrstuvwxyz";
