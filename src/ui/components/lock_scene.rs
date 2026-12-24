@@ -100,12 +100,14 @@ struct Padlock {
     top: f32,
     width: f32,
     height: f32,
+    metal: Color,
+    groove: Color,
 }
 
 impl Padlock {
-    fn new(width: f32, height: f32) -> Self {
-        let unit = (height * 0.34).min(width * LEFT * 0.5);
-        Padlock { center: width * LEFT / 2.0, unit, top: height * 0.28, width: unit, height: unit * 0.84 }
+    fn new(width: f32, height: f32, metal: Color, groove: Color) -> Self {
+        let unit = (height * 0.34).min(width * 0.5);
+        Padlock { center: width / 2.0, unit, top: height * 0.28, width: unit, height: unit * 0.84, metal, groove }
     }
 
     fn bottom(&self) -> f32 {
@@ -127,7 +129,7 @@ impl Padlock {
         let mut points = vec![[axis, self.top + self.unit * 0.2]];
         points.extend(arc([self.center, bend], [reach, reach], PI, TAU, 40).map(turned));
         points.push(turned([self.center + reach, self.top + self.unit * 0.12 - lift]));
-        pen.line(&points, thick, LineCap::Butt, theme::metal());
+        pen.line(&points, thick, LineCap::Butt, self.metal);
     }
 
     fn body(&self, pen: &mut Pen) {
@@ -163,17 +165,17 @@ impl Padlock {
             edge.extend([[x(half), y], [x(half - cut), y + step * 0.35], [x(half - cut), y + step * 0.6]]);
         }
         edge.push([x(half), shoulder]);
-        pen.poly(&edge, theme::metal());
-        pen.line(&[[x(-half * 0.35), shoulder], [x(-half * 0.35), tip + half * 2.0]], unit * 0.018 * narrow, LineCap::Butt, theme::spring_line());
+        pen.poly(&edge, self.metal);
+        pen.line(&[[x(-half * 0.35), shoulder], [x(-half * 0.35), tip + half * 2.0]], unit * 0.018 * narrow, LineCap::Butt, self.groove);
 
         let (radius, flat) = (unit * 0.2, facing(0.2));
         let neck = unit * 0.09;
-        pen.soft(&rect(self.center - unit * 0.1 * facing(0.3), shoulder, unit * 0.2 * facing(0.3), neck), unit * 0.012, theme::metal());
+        pen.soft(&rect(self.center - unit * 0.1 * facing(0.3), shoulder, unit * 0.2 * facing(0.3), neck), unit * 0.012, self.metal);
         let center = [self.center, shoulder + neck + radius * 0.86];
         let bow: Vec<Point> = arc(center, [radius * flat, radius], 0.0, TAU, 64).collect();
         let ring: Vec<Point> =
             arc([center[0], center[1] + radius * 0.4], [radius * 0.27 * flat, radius * 0.27], 0.0, TAU, 40).collect();
-        pen.pierced(&bow, (flat > 0.3).then_some(&ring[..]), theme::metal());
+        pen.pierced(&bow, (flat > 0.3).then_some(&ring[..]), self.metal);
     }
 }
 
@@ -343,7 +345,7 @@ fn mix(from: Color, to: Color, share: f32) -> Color {
 /// The padlock takes the whole key only once open, so it never tells how long the password is.
 pub fn lock_scene(width: f32, height: f32, pose: &Pose) -> El {
     let art = (height * HEIGHT).round();
-    let padlock = Padlock::new(width, art);
+    let padlock = Padlock::new(width * LEFT, art, theme::metal(), theme::spring_line());
     let cutaway = Cutaway::new(width, art, pose);
     let apart = pose.apart;
     let (up, down, aside) = ([0.0, -cutaway.line * apart], [0.0, (height - cutaway.line) * apart], [-cutaway.left * apart, 0.0]);
@@ -365,6 +367,17 @@ pub fn lock_scene(width: f32, height: f32, pose: &Pose) -> El {
         .clip_soft(0.0)
         .a11y_hidden()
         .child(canvas(pen.shape).size(width, height).absolute(0.0, 0.0))
+}
+
+/// The padlock by itself: locked with the key out, or open with the key in.
+pub fn padlock(width: f32, height: f32, open: bool) -> El {
+    let padlock = Padlock::new(width, height, theme::spring_line(), theme::metal());
+    let mut pen = Pen { shape: Shape::new(), shift: [0.0, 0.0] };
+    let share = if open { 1.0 } else { 0.0 };
+    padlock.shackle(&mut pen, share, share);
+    padlock.key(&mut pen, share, 0.0, 0.0);
+    padlock.body(&mut pen);
+    canvas(pen.shape).key("padlock").size(width, height).a11y_hidden()
 }
 
 #[cfg(test)]

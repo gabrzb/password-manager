@@ -37,23 +37,6 @@ fn notch(edge: &mut Vec<[f32; 2]>, center: f32, top: f32, reach: f32, depth: f32
     edge.push([center + reach, top]);
 }
 
-pub fn lock_face(size: f32) -> El {
-    let c = size / 2.0;
-    let disc = |y: f32, radius: f32| Path::arc([c, y], radius, 0.0, TAU).close();
-    let (head, round) = (size * 0.1, size * 0.02);
-    let slot = Path::new().polygon(vec![
-        [c - head * 0.3, c - head * 0.6],
-        [c + head * 0.3, c - head * 0.6],
-        [c + head * 0.75, c + head * 1.7],
-        [c - head * 0.75, c + head * 1.7],
-    ]);
-    let shape = Shape::new()
-        .fill_path(&disc(c, c), theme::pin_setting())
-        .fill_path(&disc(c, c * 0.76), theme::pin_password())
-        .fill_path(&disc(c - head * 0.9, head), theme::pin_secret());
-    canvas(soft(shape, &slot, round, theme::pin_secret())).size(size, size).a11y_hidden()
-}
-
 pub struct Pin {
     pub color: Color,
     pub misaligned: bool,
