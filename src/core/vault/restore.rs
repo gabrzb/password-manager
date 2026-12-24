@@ -8,7 +8,6 @@ use super::partial::PartialFile;
 use crate::core::crypto::Key;
 use super::{Error, Meta, check_integrity, connect_read_only, read_items};
 
-/// Replaces the vault at `target`, which must not be open. Returns where the previous file was kept.
 pub fn restore(
     backup: &Path,
     password: &str,

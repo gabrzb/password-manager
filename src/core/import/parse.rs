@@ -6,7 +6,6 @@ use super::{Draft, Error, Parsed};
 use crate::core::model::{Content, Entry};
 use crate::core::totp::Totp;
 
-/// Column names of one exporter, lowercase. Empty means the exporter has no such column.
 struct Format {
     name: &'static str,
     site: &'static str,
@@ -116,7 +115,6 @@ fn draft(format: &Format, row: &Row, now: i64) -> Option<Draft> {
     let mut notes = Zeroizing::new(row.get(format.notes).to_owned());
     let mut has_extras = false;
     let mut totp = Zeroizing::new(row.get(format.totp).to_owned());
-    // A code this app cannot make still reaches the user, in the notes.
     let unread = Totp::parse(&totp).is_none();
     if unread {
         totp.clear();

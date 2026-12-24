@@ -18,7 +18,6 @@ pub use split::{name_side, split};
 pub use spring::coil;
 pub use toggles::{segmented, stepper, switch};
 
-/// Which half of the lock a control sits on.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Side {
     Identity,

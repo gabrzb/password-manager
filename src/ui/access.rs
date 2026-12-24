@@ -11,12 +11,10 @@ use crate::core::{crypto, keyfile};
 use crate::core::model::{Item, Kind};
 use crate::core::vault::{Error, Vault};
 
-/// How long the lock takes to turn before the vault shows.
 const TURN: Duration = Duration::from_millis(320);
 const FREE_ATTEMPTS: u32 = 3;
 const LONGEST_WAIT: u32 = 30;
 
-/// Seconds to wait after this many wrong passwords in a row.
 fn wait(failures: u32) -> u32 {
     match failures.checked_sub(FREE_ATTEMPTS) {
         Some(extra) => (1 << extra.min(5)).min(LONGEST_WAIT),
@@ -51,7 +49,6 @@ impl State {
                 (open(), path, key_file)
             },
             move |state, (result, path, key_file), tx| {
-                // The user may have left, or the computer locked, meanwhile.
                 if state.visit != visit {
                     return;
                 }
@@ -170,14 +167,12 @@ impl State {
         });
     }
 
-    /// Backs up when the user turned that on, then forgets every secret.
     pub fn lock(&mut self, tx: &mut Tx) {
         self.keep_draft();
         self.back_up_on_close();
         self.close_session(tx);
     }
 
-    /// Locks the open vault, or gives up on one still being opened or created.
     pub fn computer_locked(&mut self, tx: &mut Tx) {
         if self.session.is_some() {
             self.lock(tx);
@@ -224,7 +219,6 @@ impl State {
         Some(self.last_activity + SignedDuration::from_mins(minutes.into()))
     }
 
-    /// Covers a password left on screen. Notes stay, since reading them takes longer.
     fn hide_when_due(&mut self, now: Timestamp, tx: &mut Tx) -> bool {
         let (Some(session), Some(seconds)) = (&mut self.session, self.settings.hide_shown_after_seconds) else {
             return false;

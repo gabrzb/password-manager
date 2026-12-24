@@ -7,7 +7,6 @@ pub const MAX_LENGTH: usize = 64;
 pub const MIN_WORDS: usize = 4;
 pub const MAX_WORDS: usize = 9;
 
-/// 2048 Portuguese words without accents (BIP 39), so each one is worth 11 bits.
 pub(super) const WORDS: &str = include_str!("../../assets/words/pt.txt");
 const WORD_BITS: usize = 11;
 
@@ -24,9 +23,7 @@ pub struct Options {
     pub upper: bool,
     pub digits: bool,
     pub symbols: bool,
-    /// Leaves out characters that are easy to misread.
     pub skip_lookalikes: bool,
-    /// Words joined by hyphens instead of characters.
     pub by_words: bool,
     pub words: usize,
 }
@@ -45,7 +42,6 @@ impl Options {
         sets.into_iter().map(|set| set.iter().copied().filter(kept).collect()).collect()
     }
 
-    /// Entropy in bits, slightly overstated because every chosen set must appear.
     pub fn bits(&self) -> u32 {
         if self.by_words {
             return (self.words() * WORD_BITS) as u32;
@@ -54,7 +50,6 @@ impl Options {
         (self.length() as f64 * (size as f64).log2()) as u32
     }
 
-    /// One step longer or shorter, in words or characters.
     pub fn step(&mut self, by: i32) {
         let (size, least, most) = match self.by_words {
             true => (&mut self.words, MIN_WORDS, MAX_WORDS),

@@ -15,7 +15,6 @@ const MONTHS: [&str; 12] = [
     "outubro", "novembro", "dezembro",
 ];
 
-/// Case and accent insensitive form, for searching and sorting.
 pub fn fold(text: &str) -> String {
     text.nfd().filter(|c| !is_combining_mark(*c)).flat_map(char::to_lowercase).collect()
 }
@@ -71,7 +70,6 @@ pub fn problem(problem: Problem) -> String {
     }
 }
 
-/// What identifies an entry in a list besides its name.
 pub fn detail(entry: &Entry) -> String {
     match &entry.content {
         Content::Password { username, .. } => username.clone(),

@@ -46,7 +46,6 @@ impl App {
         }
     }
 
-    /// Runs `poll` until every background job has answered.
     fn settle(&mut self) {
         let start = Instant::now();
         let poll = spec().poll.unwrap();
@@ -63,7 +62,6 @@ impl App {
         }
     }
 
-    /// Where `key` is drawn on each of the next frames, 20 ms apart.
     fn film(&mut self, key: &str, frames: usize) -> Vec<[f32; 4]> {
         (0..frames)
             .filter_map(|_| {
@@ -212,7 +210,6 @@ fn backup_only_runs_on_its_own_after_the_user_turns_it_on() {
     fs::create_dir(&folder).unwrap();
     let count = |folder: &std::path::Path| fs::read_dir(folder).unwrap().count();
 
-    // A chosen folder alone changes nothing: not on schedule, not on lock, not on quit.
     let chosen = folder.clone();
     app.rt.update(move |s, _| {
         s.settings.remember(&s.path.clone()).backup_folder = Some(chosen);
@@ -225,7 +222,6 @@ fn backup_only_runs_on_its_own_after_the_user_turns_it_on() {
     app.settle();
     assert_eq!(count(&folder), 0);
 
-    // The button works without the switch.
     app.rt.update(|s, _| s.quitting = false);
     app.type_into("password", PASSWORD);
     app.press(Key::Enter);
@@ -236,7 +232,6 @@ fn backup_only_runs_on_its_own_after_the_user_turns_it_on() {
     app.settle();
     assert_eq!(count(&folder), 1);
 
-    // Turned on, a change is backed up when the vault closes.
     app.click("automatic");
     assert!(app.state().automatic_backup());
     let saved = Settings::load(&app.dir.0.join("settings.json"));
@@ -538,7 +533,6 @@ fn moving_the_pointer_counts_as_use() {
     assert!(app.state().last_activity > old);
 }
 
-/// More than one distinct value means it travelled instead of jumping.
 fn steps(film: &[[f32; 4]], side: usize) -> usize {
     let mut values: Vec<i32> = film.iter().map(|rect| (rect[side] * 4.0) as i32).collect();
     values.dedup();
@@ -870,7 +864,6 @@ fn a_key_file_guards_the_vault_until_it_is_dropped() {
     fn key_exists(app: &App) -> bool {
         app.dir.0.join("casa.key").exists()
     }
-    // A wrong password changes nothing and leaves no useless file behind.
     assert_eq!(dialog(&mut app, true, OTHER), (true, false, false));
     assert_eq!(dialog(&mut app, true, PASSWORD), (false, true, true));
 
@@ -896,7 +889,6 @@ fn a_key_file_guards_the_vault_until_it_is_dropped() {
     assert!(enter(&mut app));
     assert_eq!(Settings::load(&app.dir.0.join("settings.json")).vaults[0].key_file, Some(moved));
 
-    // The stick may be gone by now: the open vault still knows its key.
     fs::remove_file(app.dir.0.join("moved.key")).unwrap();
     assert_eq!(dialog(&mut app, false, OTHER), (true, true, false));
     assert_eq!(dialog(&mut app, false, PASSWORD), (false, false, false));
@@ -915,7 +907,6 @@ fn the_theme_follows_the_choice_and_the_system() {
     };
     let (contrast, light, dark) = (identity(Theme::Contrast), identity(Theme::Light), identity(Theme::Dark));
     assert!(contrast != light && light != dark && contrast != dark);
-    // The test window says the system is dark.
     assert!(identity(Theme::System) == dark);
 }
 
@@ -1032,7 +1023,6 @@ fn the_trash_hides_restores_and_finally_drops_entries() {
         }
         let session = s.session.as_ref().unwrap();
         assert!(session.open.is_none() && session.used.is_empty());
-        // The twin of a deleted repeated password is no longer a repetition.
         assert!(session.problems.is_empty());
     });
     assert_eq!(used(&app), 6);

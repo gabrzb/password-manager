@@ -7,7 +7,6 @@ enum Algorithm {
     Sha512,
 }
 
-/// Time-based one-time codes, RFC 6238.
 pub struct Totp {
     secret: Zeroizing<Vec<u8>>,
     algorithm: Algorithm,
@@ -16,7 +15,6 @@ pub struct Totp {
 }
 
 impl Totp {
-    /// Accepts the bare base32 key a site shows, or the `otpauth://` link behind its QR code.
     pub fn parse(text: &str) -> Option<Self> {
         let text = text.trim();
         let mut totp =
@@ -31,7 +29,6 @@ impl Totp {
         }
         for (name, value) in query.split('&').filter_map(|pair| pair.split_once('=')) {
             match name.to_ascii_lowercase().as_str() {
-                // Only the padding of base32 is ever percent-encoded.
                 "secret" => totp.secret = base32(value.split('%').next()?)?,
                 "digits" => totp.digits = value.parse().ok().filter(|n| (6..=8).contains(n))?,
                 "period" => totp.period = value.parse().ok().filter(|n| (1..=300).contains(n))?,
@@ -49,7 +46,6 @@ impl Totp {
         (!totp.secret.is_empty()).then_some(totp)
     }
 
-    /// The code at `now`, in Unix seconds.
     pub fn code(&self, now: i64) -> Zeroizing<String> {
         let step = now.div_euclid(self.period).to_be_bytes();
         let digest = match self.algorithm {

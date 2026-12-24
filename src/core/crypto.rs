@@ -15,7 +15,6 @@ const NONCE_LEN: usize = 24;
 
 #[derive(Debug, PartialEq)]
 pub enum Error {
-    /// Wrong password or tampered data: the AEAD cannot tell them apart.
     Unopened,
     InvalidCost,
     OutOfMemory,
@@ -106,7 +105,6 @@ pub fn derive_key(password: &str, salt: &[u8; SALT_LEN], cost: Cost, file: Optio
     Ok(Key(key))
 }
 
-/// Returns nonce + ciphertext.
 pub fn encrypt(key: &Key, context: &[u8], plain: &[u8]) -> Result<Vec<u8>, Error> {
     let nonce: [u8; NONCE_LEN] = random_bytes()?;
     let sealed = cipher(key)
@@ -146,7 +144,6 @@ fn score(password: &str) -> Score {
     zxcvbn::zxcvbn(&without_accents(password), &PORTUGUESE).score()
 }
 
-/// Enough for a site, which limits how often a password can be tried.
 pub fn is_strong(password: &str) -> bool {
     score(password) >= Score::Three
 }
@@ -159,7 +156,6 @@ pub fn is_strong_master(password: &str) -> bool {
     score(password) >= Score::Four && score(&joined) >= Score::Four
 }
 
-/// Whether the password is a widely used one, in English or Portuguese.
 pub fn is_common(password: &str) -> bool {
     use zxcvbn::feedback::Warning::*;
     let plain = Zeroizing::new(without_accents(password).to_lowercase());
@@ -179,7 +175,6 @@ mod tests {
 
     #[test]
     fn argon2id_matches_the_reference_implementation() {
-        // Vector from phc-winner-argon2.
         let params = Params::new(65536, 2, 1, Some(32)).unwrap();
         let mut out = [0; 32];
         Argon2::new(Algorithm::Argon2id, Version::V0x13, params)

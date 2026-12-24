@@ -48,7 +48,6 @@ impl State {
         self.ask(Dialog::Restore { backup, needs_key_file });
     }
 
-    /// Leaves the current page, asking first when the editor holds unsaved work.
     pub fn go(&mut self, screen: Screen, tx: &mut Tx) {
         if self.editor.is_dirty() {
             return self.ask(Dialog::Discard(screen));
@@ -269,7 +268,6 @@ impl State {
                             state.settings.remember(&path).key_file = chosen;
                             state.save_settings();
                         }
-                        // The open session belongs to the file that was just replaced.
                         if state.path == path {
                             state.close_session(tx);
                         }
@@ -351,7 +349,6 @@ impl State {
             |state, result, _| {
                 state.busy = false;
                 match result {
-                    // The vault may have been locked while the file was read.
                     Ok(plan) if state.session.is_some() => state.ask(Dialog::Import(plan)),
                     Ok(_) => {}
                     Err(e) => state.fail(e),

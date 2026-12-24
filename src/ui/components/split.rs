@@ -2,7 +2,6 @@ use rune::{El, col, row};
 
 use crate::ui::theme;
 
-/// The dark identity side and the light secret side of one row.
 pub fn split(identity: El, secret: El) -> El {
     row().w_full().child(identity).child(secret.grow(1.0).min_w(0.0))
 }

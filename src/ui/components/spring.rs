@@ -5,7 +5,6 @@ use crate::ui::theme;
 const WIDTH: f32 = 32.0;
 const WIRE: f32 = 6.0;
 
-/// The spring that holds a folder together: one slanted, round-ended stroke per turn.
 pub fn coil(height: f32, turns: usize) -> El {
     let pitch = height / turns as f32;
     let slope = (pitch / 4.0).min(4.0);

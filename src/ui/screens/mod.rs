@@ -19,7 +19,6 @@ use super::theme::{self, BODY, DISPLAY, HEADLINE, TITLE};
 
 const EMPTY_HEIGHT: f32 = 220.0;
 
-/// The strip on top of every page: search on the name side, actions on the secret side.
 fn bar(name: El, actions: impl IntoIterator<Item = El>) -> El {
     let mut right = row().key("actions").h(72.0).px(24.0).gap(12.0).center_y().justify_end();
     for action in actions {
@@ -28,7 +27,6 @@ fn bar(name: El, actions: impl IntoIterator<Item = El>) -> El {
     split(name_side().h(72.0).px(24.0).justify_center().child(name), right).key("bar").role("toolbar")
 }
 
-/// The enlarged item above a list.
 fn opened(name: &str, color: Color, lines: [&str; 2], mut beside: Option<El>, secret: El, actions: El) -> El {
     let mut data = col().key("data").pl(28.0).gap(4.0);
     for (i, (line, style)) in lines.into_iter().zip([TITLE, BODY]).enumerate() {
@@ -64,7 +62,6 @@ fn actions(all: impl IntoIterator<Item = El>) -> El {
     row
 }
 
-/// Both halves filling whatever the rows above leave empty, behind `content`.
 fn backdrop(content: El) -> El {
     el().key("list-area")
         .grow(1.0)
@@ -73,7 +70,6 @@ fn backdrop(content: El) -> El {
         .child(content)
 }
 
-/// A pin with nothing to hold yet: what is missing on its name side, an empty slot on the other.
 fn empty(glyph: &'static Icon, color: Color, title: &str, hint: &str, buttons: impl IntoIterator<Item = El>) -> El {
     let ink = theme::text_on_pin();
     let pin = row()
@@ -95,7 +91,6 @@ fn empty(glyph: &'static Icon, color: Color, title: &str, hint: &str, buttons: i
         .h_full()
 }
 
-/// What will show up in a dark area that is still blank.
 fn blank(title: &str, hint: &str) -> El {
     col()
         .gap(8.0)
@@ -103,7 +98,6 @@ fn blank(title: &str, hint: &str) -> El {
         .child(text(hint).font(BODY).color(theme::text_on_identity_muted()).wrap())
 }
 
-/// One setting: its name on the dark half, its control on the light half.
 fn setting(label: &str, control: El) -> El {
     let pin = row()
         .h(44.0)

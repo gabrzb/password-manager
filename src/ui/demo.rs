@@ -17,7 +17,6 @@ fn id(n: u8) -> Id {
 }
 
 fn entry(name: &str, folder: Option<Id>, content: Content) -> Item {
-    // Always recent, so the demo never drifts into the old password warning.
     let password_set = Some(jiff::Timestamp::now().as_second());
     Item::Entry(Entry { name: name.into(), folder, created: 1, updated: 1_790_000_000, content, ignored: false, history: Vec::new(), deleted: None, password_set })
 }
@@ -231,7 +230,6 @@ pub static SCENES: &[(&str, fn(&mut State))] = &[
     }),
 ];
 
-/// Leaves the demo vault in the temporary folder, for scenes that read it again.
 #[cfg(feature = "inspect")]
 fn open_on_disk(state: &mut State) {
     fill(state, Box::leak(Box::new(TempDir::new())), items());

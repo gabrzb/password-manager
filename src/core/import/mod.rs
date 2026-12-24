@@ -38,13 +38,11 @@ pub struct Parsed {
     pub invalid: usize,
 }
 
-/// Everything `Vault::apply` needs, plus the numbers to show before saving.
 pub struct Plan {
     pub save: Vec<(Id, Item)>,
     pub new: usize,
     pub repeated: usize,
     pub invalid: usize,
-    /// Entries whose custom fields or unreadable one-time codes went into the notes.
     pub extras: usize,
 }
 

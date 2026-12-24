@@ -7,7 +7,6 @@ use super::state::State;
 
 type Done = Box<dyn FnOnce(&mut State, &mut Tx) + Send>;
 
-/// Slow work runs off the UI thread and hands its result back to `poll`.
 pub struct Jobs {
     sender: Sender<Done>,
     receiver: Receiver<Done>,
@@ -46,7 +45,6 @@ impl State {
         });
     }
 
-    /// Blocks the window: only for when the system is about to end the app.
     pub fn wait_for_jobs(&mut self, limit: Duration, tx: &mut Tx) {
         let end = Instant::now() + limit;
         while self.jobs.running > 0

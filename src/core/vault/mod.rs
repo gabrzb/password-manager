@@ -15,13 +15,11 @@ use sha2::{Digest, Sha256};
 use crate::core::crypto::{self, Cost, Key, SALT_LEN};
 use crate::core::model::{Id, Item};
 
-/// "Lacr" in ASCII.
 const APPLICATION_ID: i32 = 0x4C61_6372;
 /// Formats 1 and 2 had no manifest. Such a vault is upgraded the first time it opens.
 const OLD_FORMAT: i32 = 1;
 const OLD_FORMAT_WITH_KEY_FILE: i32 = 2;
 const FORMAT: i32 = 3;
-/// The same file, opened with a key file besides the password.
 const FORMAT_WITH_KEY_FILE: i32 = 4;
 
 #[derive(Debug)]
@@ -33,7 +31,6 @@ pub enum Error {
     NotAVault,
     NewerFormat,
     ChangedOutside,
-    /// Items were removed, added or rolled back by something other than Lacre.
     Tampered,
     OtherVault,
     BadCopy,
@@ -87,7 +84,6 @@ impl From<io::Error> for Error {
 
 #[derive(PartialEq)]
 struct Fingerprint {
-    /// Device and inode, or the creation time on Windows.
     identity: (u64, u64),
     size: u64,
     modified: SystemTime,
@@ -121,7 +117,6 @@ pub struct Vault {
 }
 
 impl Vault {
-    /// Fails if the file already exists.
     pub fn create(path: &Path, password: &str) -> Result<Self, Error> {
         Self::create_with(path, password, Cost::DEFAULT)
     }
@@ -160,7 +155,6 @@ impl Vault {
         Ok(Vault { connection, key, key_file: None, fingerprint: Fingerprint::of(path)?, path: path.into() })
     }
 
-    /// Reads only the header, so it needs no password.
     pub fn needs_key_file(path: &Path) -> Result<bool, Error> {
         Ok(Meta::read(&connect_read_only(path)?)?.needs_key_file)
     }
@@ -201,12 +195,10 @@ impl Vault {
         result
     }
 
-    /// Fails if any item was tampered with, rather than hiding it.
     pub fn items(&self) -> Result<Vec<(Id, Item)>, Error> {
         read_items(&self.connection, &self.key)
     }
 
-    /// Saves and deletes in a single transaction.
     pub fn apply(&mut self, save: &[(Id, Item)], delete: &[Id]) -> Result<(), Error> {
         let tx = self.connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         self.fingerprint.check(&self.path)?;
@@ -240,7 +232,6 @@ impl Vault {
         self.rekey(current, new, self.key_file.clone(), cost)
     }
 
-    /// From now on the vault asks for `key_file` besides the password, or for the password alone.
     pub fn set_key_file(&mut self, password: &str, key_file: Option<Key>) -> Result<(), Error> {
         self.rekey(password, password, key_file, Meta::read(&self.connection)?.cost)
     }
@@ -292,7 +283,6 @@ fn check_integrity(connection: &Connection) -> Result<(), Error> {
     if result == "ok" { Ok(()) } else { Err(Error::BadCopy) }
 }
 
-/// The unencrypted header. Two files with equal headers share the same data key.
 #[derive(PartialEq)]
 struct Meta {
     has_manifest: bool,
@@ -410,13 +400,11 @@ fn read_items(connection: &Connection, key: &Key) -> Result<Vec<(Id, Item)>, Err
     read_items_with(connection, key, |_| {})
 }
 
-/// `each` receives how many items were read so far.
 fn read_items_with(
     connection: &Connection,
     key: &Key,
     mut each: impl FnMut(usize),
 ) -> Result<Vec<(Id, Item)>, Error> {
-    // Another program saving between the two reads would look like tampering.
     let tx = connection.unchecked_transaction()?;
     let mut hash = Sha256::new();
     let mut query = tx.prepare(ITEMS)?;
@@ -442,7 +430,6 @@ fn manifest_context(vault_id: &Id) -> Vec<u8> {
     [b"lacre/2/manifest/", &vault_id[..]].concat()
 }
 
-/// Binds data to its id, so swapping two rows is detected.
 fn item_context(id: &Id) -> Vec<u8> {
     [b"lacre/1/item/", &id[..]].concat()
 }
@@ -580,7 +567,6 @@ mod tests {
             tamper(&dir.vault(), sql);
             let mut vault = Vault::open(&dir.vault(), PASSWORD).unwrap();
             assert!(matches!(vault.items(), Err(Error::Tampered)), "{sql}");
-            // Saving must not turn the altered set into the approved one.
             assert!(matches!(vault.apply(&[([3; 16], login("C", "three"))], &[]), Err(Error::Tampered)), "{sql}");
             assert!(vault.rekey(PASSWORD, OTHER, None, LIGHT).is_err(), "{sql}");
         }

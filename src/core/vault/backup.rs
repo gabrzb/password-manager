@@ -24,19 +24,16 @@ pub struct Backup {
 #[derive(Debug, PartialEq)]
 pub enum State {
     Intact { entries: usize },
-    /// Made before a password change: only its own password can verify it.
     OtherPassword,
     Corrupt,
 }
 
-/// Works on the backup folder, which may be slow, without holding the vault.
 pub struct Archive {
     meta: Meta,
     key: Key,
     path: PathBuf,
 }
 
-/// The whole vault file, still encrypted.
 pub struct Snapshot(Vec<u8>);
 
 impl Vault {
@@ -57,8 +54,6 @@ impl Vault {
 }
 
 impl Archive {
-    /// The copy only gets its final name after being reopened and fully decrypted.
-    /// `progress` receives the items of the copy checked so far and their total.
     pub fn save(
         &self,
         snapshot: &Snapshot,
@@ -85,7 +80,6 @@ impl Archive {
         Ok(target)
     }
 
-    /// Newest first. Backups of other vaults in the same folder are left out.
     pub fn list(&self, folder: &Path) -> Result<Vec<Backup>, Error> {
         let mut backups = Vec::new();
         for entry in fs::read_dir(folder)? {
