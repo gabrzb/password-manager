@@ -49,7 +49,7 @@ impl fmt::Display for Error {
             Error::Crypto(e) => e.fmt(f),
             Error::Sqlite(e) => write!(f, "Falha no arquivo do cofre: {e}"),
             Error::File(e) => write!(f, "Não foi possível usar o arquivo: {e}"),
-            Error::WeakPassword => f.write_str("Senha fraca. Use mais palavras ou caracteres"),
+            Error::WeakPassword => f.write_str("Senha fraca. Veja na lista o que falta"),
             Error::NotAVault => f.write_str("Este arquivo não é um cofre do Keepo"),
             Error::NewerFormat => f.write_str("Este cofre foi criado por uma versão mais nova do Keepo"),
             Error::ChangedOutside => f.write_str("O arquivo mudou fora do Keepo. Abra o cofre de novo"),

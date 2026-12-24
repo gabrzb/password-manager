@@ -148,8 +148,35 @@ pub fn is_strong(password: &str) -> bool {
     score(password) >= Score::Three
 }
 
+const MASTER_LENGTH: usize = 12;
+
+pub struct MasterRules {
+    pub long: bool,
+    pub both_cases: bool,
+    pub digit: bool,
+    pub symbol: bool,
+    pub hard_to_guess: bool,
+}
+
+pub fn master_rules(password: &str) -> MasterRules {
+    let has = |kind: fn(char) -> bool| password.chars().any(kind);
+    MasterRules {
+        long: password.chars().count() >= MASTER_LENGTH,
+        both_cases: has(char::is_lowercase) && has(char::is_uppercase),
+        digit: has(char::is_numeric),
+        symbol: has(|c| !c.is_alphanumeric()),
+        hard_to_guess: is_strong(password),
+    }
+}
+
 /// Whoever copies the vault can try passwords without limit, so its own password needs more.
 pub fn is_strong_master(password: &str) -> bool {
+    let MasterRules { long, both_cases, digit, symbol, hard_to_guess } = master_rules(password);
+    long && both_cases && digit && symbol && hard_to_guess || is_strong_phrase(password)
+}
+
+/// Strong enough to need no mix of characters, like a phrase of unrelated words.
+pub fn is_strong_phrase(password: &str) -> bool {
     // zxcvbn takes each space or hyphen for a random character, even in a famous phrase.
     let mut joined = Zeroizing::new(String::with_capacity(password.len()));
     joined.extend(password.chars().filter(|c| c.is_alphanumeric()));
@@ -268,6 +295,24 @@ mod tests {
         }
         for strong in ["tamanduá-lilás-gosta-de-pão", "jabuti-varanda-82-chuva", "tR7#kQ2v-Lx9dK4p"] {
             assert!(is_strong_master(strong), "{strong}");
+        }
+    }
+
+    #[test]
+    fn a_vault_password_meets_every_rule_or_is_a_strong_phrase() {
+        let met = |password| {
+            let rules = master_rules(password);
+            [rules.long, rules.both_cases, rules.digit, rules.symbol, rules.hard_to_guess]
+        };
+        assert_eq!(met(""), [false; 5]);
+        assert_eq!(met("MeuGato2024!"), [true; 5]);
+        assert_eq!(met("Senha123456!"), [true, true, true, true, false]);
+        assert_eq!(met("MeuGato2024"), [false, true, true, false, true]);
+        for accepted in ["MeuGato2024!", "Maria.Clara1990", "jabuti-varanda-82-chuva"] {
+            assert!(is_strong_master(accepted), "{accepted}");
+        }
+        for refused in ["Senha123456!", "P@ssw0rd1234", "Aa1!Aa1!Aa1!", "MeuGato2024", "meugato2024!"] {
+            assert!(!is_strong_master(refused), "{refused}");
         }
     }
 

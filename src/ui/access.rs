@@ -133,7 +133,7 @@ impl State {
             return self.fail("Dê um nome ao cofre");
         }
         if !crypto::is_strong_master(&self.form.new.text) {
-            return self.fail("Senha fraca. Junte quatro ou mais palavras que não combinam entre si");
+            return self.fail(Error::WeakPassword.to_string());
         }
         if self.form.new.text != self.form.repeat.text {
             return self.fail("As duas senhas não são iguais");

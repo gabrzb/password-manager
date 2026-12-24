@@ -1,7 +1,7 @@
 use rune::{El, ScrollSpec, Tx, col, el, row, text};
 
 use crate::core::model::{Id, Kind, TRASH_DAYS};
-use crate::ui::components::{Side, Tone, button, disabled, field, icon_button, labeled};
+use crate::ui::components::{Side, Tone, button, disabled, field, icon_button, labeled, password_rules};
 use crate::ui::dialog::Dialog;
 use crate::ui::state::{Session, State};
 use crate::ui::theme::{self, BODY, TITLE};
@@ -75,6 +75,7 @@ pub fn view(state: &State, session: &Session, dialog: &Dialog) -> El {
         Dialog::ChangePassword => {
             fields.push(current());
             fields.push(password_field("dialog-new", "Senha nova", &form.new, |s| &mut s.form.new));
+            fields.push(password_rules(Side::Secret, &form.new.text));
             fields.push(password_field("dialog-repeat", "Senha nova de novo", &form.repeat, |s| &mut s.form.repeat));
             (
                 "Trocar a senha do cofre".into(),
@@ -156,6 +157,7 @@ pub fn view(state: &State, session: &Session, dialog: &Dialog) -> El {
         .label(title.clone())
         .w((layout::size().0 - layout::margin() * 2.0).min(480.0))
         .max_h(layout::size().1 - layout::margin() * 2.0)
+        .scroll(ScrollSpec::default())
         .padding(if layout::compact() { 20.0 } else { 24.0 })
         .gap(16.0)
         .radius(theme::RADIUS_SURFACE)
