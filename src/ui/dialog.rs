@@ -243,7 +243,7 @@ impl State {
 
     fn restore(&mut self, backup: PathBuf, needs_key_file: bool) {
         let password = Zeroizing::new(self.form.password.text.clone());
-        let target = self.path.clone();
+        let path = self.path.clone();
         let chosen = self.form.key_file.clone();
         let Some(vault) = self.session.as_ref().map(|session| session.vault.clone()) else { return };
         self.dialog = Some(Dialog::Restore { backup: backup.clone(), needs_key_file });
@@ -251,22 +251,28 @@ impl State {
         self.busy = true;
         self.run(
             move || {
+                let mut vault = vault.lock().unwrap_or_else(|e| e.into_inner());
                 let key = match &chosen {
                     Some(path) => Some(keyfile::read(path)?),
-                    None => vault.lock().unwrap_or_else(|e| e.into_inner()).key_file().cloned(),
+                    None => vault.key_file().cloned(),
                 };
-                Ok((restore(&backup, &password, key.as_ref(), &target, Timestamp::now())?, chosen))
+                let now = Timestamp::now();
+                Ok((vault.while_closed(|target| restore(&backup, &password, key.as_ref(), target, now))?, chosen))
             },
-            |state, result: Result<_, Error>, tx| {
-                state.busy = false;
+            move |state, result: Result<_, Error>, tx| {
+                if state.path == path {
+                    state.busy = false;
+                }
                 match result {
                     Ok((kept, chosen)) => {
                         if chosen.is_some() {
-                            state.settings.remember(&state.path).key_file = chosen;
+                            state.settings.remember(&path).key_file = chosen;
                             state.save_settings();
                         }
                         // The open session belongs to the file that was just replaced.
-                        state.close_session(tx);
+                        if state.path == path {
+                            state.close_session(tx);
+                        }
                         state.tell(match kept {
                             Some(path) => format!(
                                 "Backup restaurado. O cofre anterior ficou em {}",
@@ -286,14 +292,32 @@ impl State {
             self.dialog = Some(Dialog::DeleteVault);
             return self.fail("O nome digitado é diferente do nome do cofre");
         }
-        if let Err(e) = fs::remove_file(&self.path) {
-            return self.fail(format!("Não foi possível excluir o cofre: {e}"));
-        }
-        self.session = None;
-        self.settings.vaults.retain(|vault| vault.path != self.path);
-        self.show(Screen::Vaults);
-        self.tell("Cofre excluído. Os backups continuam onde estavam.");
-        self.save_settings();
+        let Some(vault) = self.session.as_ref().map(|session| session.vault.clone()) else { return };
+        let path = self.path.clone();
+        self.dialog = Some(Dialog::DeleteVault);
+        self.notice = None;
+        self.busy = true;
+        self.run(
+            move || {
+                let mut vault = vault.lock().unwrap_or_else(|e| e.into_inner());
+                vault.while_closed(|path| Ok(fs::remove_file(path)?))
+            },
+            move |state, result, tx| {
+                if state.path == path {
+                    state.busy = false;
+                }
+                if let Err(e) = result {
+                    return state.fail(format!("Não foi possível excluir o cofre. {e}"));
+                }
+                state.settings.vaults.retain(|vault| vault.path != path);
+                if state.path == path {
+                    state.close_session(tx);
+                    state.show(Screen::Vaults);
+                }
+                state.tell("Cofre excluído. Os backups continuam onde estavam.");
+                state.save_settings();
+            },
+        );
     }
 
     pub fn choose_csv(&mut self, tx: &mut Tx) {

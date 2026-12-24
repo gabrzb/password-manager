@@ -189,6 +189,18 @@ impl Vault {
         self.key_file.as_ref()
     }
 
+    /// Windows cannot replace or delete an open file. After a success the vault stays closed.
+    pub fn while_closed<T>(&mut self, work: impl FnOnce(&Path) -> Result<T, Error>) -> Result<T, Error> {
+        self.connection = Connection::open_in_memory()?;
+        let result = work(&self.path);
+        if result.is_err()
+            && let Ok(connection) = connect(&self.path)
+        {
+            self.connection = connection;
+        }
+        result
+    }
+
     /// Fails if any item was tampered with, rather than hiding it.
     pub fn items(&self) -> Result<Vec<(Id, Item)>, Error> {
         read_items(&self.connection, &self.key)
@@ -656,14 +668,17 @@ mod tests {
     fn never_writes_over_a_file_changed_outside() {
         let dir = TempDir::new();
         let mut vault = Vault::create_with(&dir.vault(), PASSWORD, LIGHT).unwrap();
-        // Sync clients download next to the file and rename over it.
-        let download = dir.0.join("download");
-        fs::copy(dir.vault(), &download).unwrap();
-        fs::rename(&download, dir.vault()).unwrap();
-        let before = fs::read(dir.vault()).unwrap();
         let save = [(new_id(), login("A", "one"))];
-        assert!(matches!(vault.apply(&save, &[]), Err(Error::ChangedOutside)));
-        assert!(fs::read(dir.vault()).unwrap() == before);
+        // Sync clients download next to the file and rename over it. Windows refuses that.
+        if cfg!(unix) {
+            let download = dir.0.join("download");
+            fs::copy(dir.vault(), &download).unwrap();
+            fs::rename(&download, dir.vault()).unwrap();
+            let before = fs::read(dir.vault()).unwrap();
+            assert!(matches!(vault.apply(&save, &[]), Err(Error::ChangedOutside)));
+            assert!(fs::read(dir.vault()).unwrap() == before);
+        }
+        drop(vault);
 
         let mut first = Vault::open(&dir.vault(), PASSWORD).unwrap();
         let mut second = Vault::open(&dir.vault(), PASSWORD).unwrap();
@@ -722,6 +737,30 @@ mod tests {
         drop(vault);
         assert!(sorted(&Vault::open(&path, OTHER).unwrap()) == items);
         assert!(Vault::open_with(&path, OTHER, Some(file)).unwrap().key_file().is_none());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn no_handle_is_left_while_closed() {
+        let dir = TempDir::new();
+        let mut vault = Vault::create_with(&dir.vault(), PASSWORD, LIGHT).unwrap();
+        vault.apply(&[(new_id(), login("A", "one"))], &[]).unwrap();
+        let handles = |path: &Path| {
+            let open = fs::read_dir("/proc/self/fd").unwrap().flatten();
+            open.filter(|fd| fs::read_link(fd.path()).is_ok_and(|target| target == path)).count()
+        };
+        assert_eq!(handles(&dir.vault()), 1);
+        let failed: Result<(), _> = vault.while_closed(|path| {
+            assert_eq!(handles(path), 0);
+            Err(Error::BadCopy)
+        });
+        assert!(matches!(failed, Err(Error::BadCopy)));
+        vault.apply(&[(new_id(), login("B", "two"))], &[]).unwrap();
+        assert_eq!(vault.items().unwrap().len(), 2);
+
+        vault.while_closed(|path| Ok(fs::remove_file(path)?)).unwrap();
+        assert!(vault.apply(&[], &[]).is_err() && vault.items().is_err());
+        assert!(!dir.vault().exists());
     }
 
     #[test]

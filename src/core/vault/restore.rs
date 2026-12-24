@@ -83,7 +83,7 @@ mod tests {
         vault.apply(&[(new_id(), login("B", "two"))], &[saved[0].0]).unwrap();
         let newer = vault.items().unwrap();
 
-        let previous = restore(&backup, PASSWORD, None, &dir.vault(), NOW).unwrap().unwrap();
+        let previous = vault.while_closed(|path| restore(&backup, PASSWORD, None, path, NOW)).unwrap().unwrap();
         assert!(Vault::open(&dir.vault(), PASSWORD).unwrap().items().unwrap() == saved);
         assert!(Vault::open(&previous, PASSWORD).unwrap().items().unwrap() == newer);
         assert!(matches!(vault.apply(&[], &[]), Err(Error::ChangedOutside)));
@@ -95,6 +95,7 @@ mod tests {
         let dir = TempDir::new();
         let (mut vault, backup) = backed_up(&dir);
         vault.change_password_with(PASSWORD, OTHER, LIGHT).unwrap();
+        drop(vault);
         let before = fs::read(dir.vault()).unwrap();
         assert!(matches!(
             restore(&backup, OTHER, None, &dir.vault(), NOW),
@@ -148,7 +149,9 @@ mod tests {
     fn the_kept_vault_is_not_listed_as_a_backup() {
         let dir = TempDir::new();
         let (vault, backup) = backed_up(&dir);
+        drop(vault);
         restore(&backup, PASSWORD, None, &dir.vault(), NOW).unwrap();
+        let vault = Vault::open(&dir.vault(), PASSWORD).unwrap();
         assert_eq!(vault.backups(&dir.0).unwrap().len(), 1);
     }
 }

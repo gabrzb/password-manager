@@ -349,6 +349,27 @@ fn changes_the_master_password_and_restores_an_old_backup() {
 }
 
 #[test]
+fn deleting_a_vault_asks_for_its_name_and_forgets_it() {
+    let mut app = App::open(demo::items());
+    let path = app.state().path.clone();
+    let delete = |app: &mut App, name: &'static str| {
+        app.rt.update(move |s, _| {
+            s.ask(Dialog::DeleteVault);
+            s.form.name = TextEdit::new(name);
+        });
+        app.frame();
+        app.click("dialog-confirm");
+        app.settle();
+    };
+    delete(&mut app, "Outro");
+    assert!(path.exists() && app.state().session.is_some());
+    delete(&mut app, "Casa Aroeira");
+    assert!(!path.exists() && app.state().session.is_none() && !app.state().busy);
+    assert_eq!(app.state().screen, Screen::Vaults);
+    assert!(app.state().settings.vaults.is_empty());
+}
+
+#[test]
 fn the_accessibility_tree_never_holds_a_secret() {
     let mut app = App::open(demo::items());
     app.rt.update(|s, tx| {
@@ -401,12 +422,11 @@ fn a_new_vault_needs_a_strong_password_typed_twice() {
 
 #[test]
 fn larger_text_grows_only_as_far_as_the_window_allows() {
-    let dir = TempDir::new();
     for (size, text, zoom) in [((1100.0, 660.0), 20, 1.0), ((1920.0, 1080.0), 20, 20.0 / 14.0), ((1920.0, 1080.0), 12, 12.0 / 14.0)] {
+        let dir = TempDir::new();
         let mut state = State::default();
         state.settings.text_size = text;
         demo::fill(&mut state, &dir, demo::items());
-        fs::remove_file(&state.path).unwrap();
         let mut rt = Runtime::new(state, view, size, Env::new(true, 1.0));
         for frame in 0..4 {
             rt.frame(f64::from(frame));
