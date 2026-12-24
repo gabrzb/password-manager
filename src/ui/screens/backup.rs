@@ -118,7 +118,7 @@ fn copy_row(backup: &Backup, when: &str) -> El {
         .child(icon(&icons::ARCHIVE, 18.0).color(ink))
         .child(text(when).font(BODY).color(ink))
         .child(text(detail).font(BODY).color(ink.alpha(0.78)).grow(1.0).align(rune::Align::End));
-    let mut right = row().h(48.0).pr(24.0).gap(12.0).center_y().child(closed_secret(16, false)).child(el().grow(1.0));
+    let mut right = row().h(48.0).pr(24.0).gap(12.0).center_y().child(closed_secret(16)).child(el().grow(1.0));
     if usable {
         let path = backup.path.clone();
         right = right.child(

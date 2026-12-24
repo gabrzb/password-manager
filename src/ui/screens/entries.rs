@@ -10,8 +10,8 @@ use crate::core::model::{Content, Entry, Id, Kind};
 use crate::core::settings::Order;
 use crate::core::totp::Totp;
 use crate::ui::components::{
-    Side, TYPED, Tone, button, closed_secret, disabled, icon_button, key_link, key_ring, open_secret,
-    search_field, split,
+    Side, TYPED, Tone, button, closed_secret, disabled, icon_button, key_link, key_on_ring, key_ring,
+    large_secret, search_field, split,
 };
 use crate::ui::dialog::Dialog;
 use crate::ui::state::{Session, State, line};
@@ -20,6 +20,7 @@ use crate::ui::{format, icons};
 
 const ROW: f32 = 48.0;
 const FOLDER_ROW: f32 = 44.0;
+pub const KEY_ROOM: f32 = 262.0;
 const HEADER: f32 = 32.0;
 const RING_LEFT: f32 = 24.0;
 const TAG_GAP: f32 = 28.0;
@@ -382,7 +383,7 @@ fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, order: usi
         .grow(1.0)
         .min_w(0.0)
         .pl(if in_folder { 36.0 } else { 16.0 })
-        .pr(16.0)
+        .pr(if kind == Kind::Note { 16.0 } else { 24.0 })
         .gap(12.0)
         .center_y()
         .corners([theme::RADIUS_PIN, 0.0, 0.0, theme::RADIUS_PIN])
@@ -445,10 +446,10 @@ fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, order: usi
 
     let mut right = row().h(height).pr(24.0).gap(12.0).center_y();
     if kind == Kind::Note {
-        right = right.child(closed_secret(1, false));
+        right = right.child(closed_secret(1));
     } else if let Content::Password { password, .. } | Content::Wifi { password, .. } = &entry.content {
-        let cells = if state.settings.show_real_length { password.chars().count() } else { 16 };
-        right = right.child(closed_secret(cells, false));
+        let shift = if problem.is_some() { -8.0 } else { 0.0 };
+        right = right.child(key_on_ring(state.teeth(password), 40.0, KEY_ROOM).offset(shift, 0.0));
     }
     if let Some(warning) = warning {
         right = right.child(text(warning).font(BODY).color(theme::text_on_secret()).truncate().shrink().a11y_hidden());
@@ -481,6 +482,7 @@ fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, order: usi
 
 pub fn open_entry(state: &State, session: &Session, id: Id, entry: &Entry, cx: &mut Cx<State>) -> El {
     let shown = session.shown;
+    let room = cx.window_size().0 - 240.0 - theme::NAME_WIDTH - 24.0;
     let (lines, secret, extra) = match &entry.content {
         Content::Note { text } => return note::open(session, id, entry, text, cx),
         Content::Password { username, site, password, notes, .. } => ([username.as_str(), site.as_str()], password, notes),
@@ -488,10 +490,8 @@ pub fn open_entry(state: &State, session: &Session, id: Id, entry: &Entry, cx: &
     };
     let drawing = if secret.is_empty() {
         row().h(96.0).px(24.0).center_y().child(text("Sem senha").font(TITLE).color(theme::text_on_secret_muted()))
-    } else if shown {
-        open_secret(secret)
     } else {
-        closed_secret(if state.settings.show_real_length { secret.chars().count() } else { 16 }, true)
+        large_secret(state.teeth(secret), shown.then_some(secret.as_str()), room)
     };
     let mut body = col().gap(12.0).child(drawing).children(entry.content.totp().map(|totp| one_time_code(id, &totp)));
     if shown && !extra.is_empty() {

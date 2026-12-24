@@ -1,9 +1,12 @@
 use rune::tok::TextStyle;
 use rune::{Align, Curve, Easing, El, Shape, Transition, canvas, col, el, text};
 
+use super::ring::key_on_ring;
 use crate::ui::theme;
 
 const PER_LINE: usize = 16;
+const CELL: f32 = 36.0;
+const HEIGHT: f32 = 96.0;
 const RUN: f32 = 0.24;
 
 struct Size {
@@ -13,12 +16,16 @@ struct Size {
     font: TextStyle,
 }
 
-fn size(length: usize) -> Size {
-    if length <= PER_LINE * 2 {
-        Size { cell: 36.0, height: 96.0, per_line: PER_LINE, font: theme::DISPLAY }
-    } else {
-        Size { cell: 18.0, height: 40.0, per_line: PER_LINE * 2, font: theme::TITLE }
+/// One line of big letters while they fit in `room`, several lines of small ones after that.
+fn size(length: usize, room: f32) -> Size {
+    const SMALLEST: f32 = 20.0;
+    let room = room.min(PER_LINE as f32 * CELL + HEIGHT * 0.2);
+    let cell = ((room - HEIGHT * 0.2) / length.max(1) as f32).min(CELL);
+    if cell >= SMALLEST {
+        let font = if cell >= 32.0 { theme::DISPLAY } else if cell >= 24.0 { theme::HEADLINE } else { theme::TITLE };
+        return Size { cell, height: HEIGHT, per_line: length.max(1), font };
     }
+    Size { cell: SMALLEST, height: 40.0, per_line: ((room - 8.0) / SMALLEST) as usize, font: theme::TITLE }
 }
 
 fn pin(cells: usize, cell: f32, height: f32, open: bool) -> El {
@@ -39,66 +46,50 @@ fn pin(cells: usize, cell: f32, height: f32, open: bool) -> El {
         .child(canvas(lines).size(width, height).absolute(0.0, 0.0).a11y_hidden())
 }
 
-pub fn closed_secret(cells: usize, large: bool) -> El {
-    let cells = cells.clamp(1, 64);
-    if !large {
-        let shown = cells.min(PER_LINE);
-        return pin(shown, 248.0 / shown as f32, 40.0, false).key("secret-pin");
-    }
-    large_secret(cells, None)
+pub fn closed_secret(cells: usize) -> El {
+    let shown = cells.clamp(1, PER_LINE);
+    pin(shown, 248.0 / shown as f32, 40.0, false)
 }
 
-/// The secret in the clear, one character per cell. Kept out of the accessibility tree and out of
-/// text selection, so it only leaves through the copy button.
-pub fn open_secret(secret: &str) -> El {
+/// `secret` in the clear, one character per cell, or a key with one tooth for each of `teeth`.
+/// The text is kept out of the accessibility tree and out of selection, so it only leaves
+/// through the copy button.
+pub fn large_secret(teeth: usize, secret: Option<&str>, room: f32) -> El {
+    const KEY_ROOM: f32 = 440.0;
+    let holder = el().key("secret-pin").min_h(96.0);
+    let Some(secret) = secret else {
+        let leave = Transition::offset(KEY_ROOM, 0.0).fade_last(0.3);
+        let run = Curve::tween(RUN, Easing::EASE_OUT);
+        return holder.child(
+            key_on_ring(teeth, 96.0, KEY_ROOM).key("cover").transition(leave).transition_motion(run, run),
+        );
+    };
     let chars: Vec<char> = secret.chars().collect();
-    large_secret(chars.len(), Some(&chars))
-}
-
-fn large_secret(length: usize, secret: Option<&[char]>) -> El {
-    let size = size(length);
-    let mut all = col().key("secret-pin").gap(4.0);
-    for (index, start) in (0..length).step_by(size.per_line).enumerate() {
-        let count = (length - start).min(size.per_line);
-        let round = size.height / 2.0;
-        let mut line = el()
-            .key(format!("line-{index}"))
-            .size(count as f32 * size.cell + size.height * 0.2, size.height)
-            .clip_corners([0.0, round, round, 0.0])
-            .child(pin(count, size.cell, size.height, true).absolute(0.0, 0.0));
-        if let Some(secret) = secret {
-            for (k, c) in secret[start..start + count].iter().enumerate() {
-                line = line.child(
-                    text(c.to_string())
-                        .key(format!("char-{k}"))
-                        .font(size.font)
-                        .color(theme::text_on_secret())
-                        .absolute(k as f32 * size.cell, 0.0)
-                        .size(size.cell, size.height)
-                        .align(Align::Center)
-                        .align_y(Align::Center)
-                        .a11y_hidden()
-                        .enter_delay(RUN * k as f32 / count as f32),
-                );
-            }
-        } else {
-            let travel = Transition::offset(count as f32 * size.cell + size.height * 0.2, 0.0).fade_last(0.01);
-            let run = Curve::tween(RUN, Easing::EASE_OUT);
+    let size = size(chars.len(), room);
+    let mut lines = col().key("secret-lines").gap(4.0);
+    for (index, part) in chars.chunks(size.per_line).enumerate() {
+        let mut line = pin(part.len(), size.cell, size.height, true).key(format!("line-{index}"));
+        for (k, c) in part.iter().enumerate() {
             line = line.child(
-                pin(count, size.cell, size.height, false)
-                    .key("cover")
-                    .absolute(0.0, 0.0)
-                    .transition(travel)
-                    .transition_motion(run, run),
+                text(c.to_string())
+                    .key(format!("char-{k}"))
+                    .font(size.font)
+                    .color(theme::text_on_secret())
+                    .absolute(k as f32 * size.cell, 0.0)
+                    .size(size.cell, size.height)
+                    .align(Align::Center)
+                    .align_y(Align::Center)
+                    .a11y_hidden()
+                    .enter_delay(RUN * k as f32 / part.len() as f32),
             );
         }
-        all = all.child(line);
+        lines = lines.child(line);
     }
-    all
+    holder.child(lines)
 }
 
 pub fn filling_secret(run: usize, filled: usize, cells: usize) -> El {
-    let Size { cell, height, .. } = size(cells);
+    let (cell, height) = (CELL, HEIGHT);
     let (width, round) = (cells as f32 * cell + height * 0.2, height / 2.0);
     let reach = if filled >= cells { width } else { filled as f32 * cell };
     el().key(format!("filling-{run}"))
@@ -113,4 +104,20 @@ pub fn filling_secret(run: usize, filled: usize, cells: usize) -> El {
                 .clip_soft(0.0)
                 .child(pin(cells, cell, height, false).absolute(0.0, 0.0)),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shown_secret_never_leaves_its_room() {
+        for room in [456.0, 480.0, 900.0] {
+            for length in 1..=200 {
+                let size = size(length, room);
+                let width = size.per_line.min(length) as f32 * size.cell + size.height * 0.2;
+                assert!(width <= room && size.cell >= 20.0, "{length} in {room}: {width}");
+            }
+        }
+    }
 }
