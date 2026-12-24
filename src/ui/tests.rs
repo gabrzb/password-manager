@@ -443,6 +443,11 @@ fn a_new_vault_needs_a_strong_password_typed_twice() {
     app.click("create");
     app.type_into("name", "Casa");
     app.type_into("new", "123456");
+    let ticked = |app: &App| {
+        let labels = app.rt.elements().into_iter().filter_map(|shown| shown.label);
+        labels.filter(|label| label.ends_with(": cumprido")).collect::<Vec<_>>()
+    };
+    assert_eq!(ticked(&app), ["Número: cumprido"]);
     app.click("save");
     assert!(app.notice().starts_with("Senha fraca"));
     let target = app.dir.0.join("nova");

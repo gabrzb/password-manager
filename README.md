@@ -57,7 +57,7 @@ On Android the vault lives inside the app and is deleted with it. **Backup** sav
 
 ## Getting started
 
-1. Create a vault with a strong password. Keepo refuses easy ones, including common words and phrases in Portuguese. Four or more unrelated words work well.
+1. Create a vault with a strong password: 12 or more characters with upper and lower case, a number and a symbol, or four or more unrelated words. Keepo ticks off each rule as you type, and refuses passwords that are easy to guess, in English or Portuguese.
 2. To bring passwords from another program, export a CSV and click **Importar CSV** (Import CSV) on the **Todos os registros** (All entries) page. Delete the CSV afterwards, because it holds everything unprotected.
 3. Under **Backup**, choose a folder, preferably on another disk.
 

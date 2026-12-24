@@ -1,7 +1,6 @@
 use rune::{El, ScrollSpec, Tx, col, el, row, text};
 
-use crate::core::crypto;
-use crate::ui::components::{Side, Tone, VAULT_SIDE, button, disabled, field, labeled, padlock, switch};
+use crate::ui::components::{Side, Tone, VAULT_SIDE, button, disabled, field, labeled, padlock, password_rules, switch};
 use crate::ui::layout;
 use crate::ui::state::{Screen, State};
 use crate::ui::theme::{self, BODY, DISPLAY};
@@ -10,13 +9,6 @@ pub fn view(state: &State) -> El {
     let (width, height) = layout::size();
     let compact = layout::compact();
     let form = &state.form;
-    let strength = if form.new.text.is_empty() {
-        "Quatro ou mais palavras que não combinam entre si são fáceis de lembrar e difíceis de adivinhar."
-    } else if !crypto::is_strong_master(&form.new.text) {
-        "Fraca. Continue digitando."
-    } else {
-        "Forte."
-    };
     let side = Side::Identity;
     let create = button(Tone::PrimaryOnIdentity, "save", None, if state.busy { "Criando" } else { "Criar cofre" });
     let create = if state.busy {
@@ -52,7 +44,7 @@ pub fn view(state: &State) -> El {
             "Senha do cofre",
             field(side, "new", None, "Senha do cofre", "", &form.new, |s| &mut s.form.new),
         ))
-        .child(text(strength).key("strength").font(BODY).color(theme::text_on_identity_muted()).wrap())
+        .child(password_rules(side, &form.new.text))
         .child(labeled(
             side,
             "Digite a senha de novo",
