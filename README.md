@@ -46,7 +46,7 @@ On Windows, the program is at `target\release\lacre.exe`. On Linux with X11, als
 
 ## Getting started
 
-1. Create a vault with a strong password. Four or more unrelated words work well.
+1. Create a vault with a strong password. Lacre refuses easy ones, including common words and phrases in Portuguese. Four or more unrelated words work well.
 2. To bring passwords from another program, export a CSV and click **Importar CSV** (Import CSV) on the **Todos os registros** (All entries) page. Delete the CSV afterwards, because it holds everything unprotected.
 3. Under **Backup**, choose a folder, preferably on another disk.
 
@@ -66,8 +66,11 @@ On macOS, use `Cmd` instead of `Ctrl`.
 1. Argon2id (256 MiB of memory, 3 passes) turns the vault password into a key. If the vault uses a key file, it goes into this step too.
 2. That key unlocks a second, randomly generated key, which encrypts the entries.
 3. Each entry is encrypted separately with XChaCha20-Poly1305. Lacre refuses to open the vault if an entry was altered or swapped with another.
+4. An authenticated manifest covers the whole set of entries, so Lacre also refuses a vault where another program removed, added or rolled back an entry.
 
 Changing the vault password also replaces the second key and encrypts everything again. Older backups still open with the password they were made with.
+
+Vaults from before the manifest are upgraded the first time they open, and older versions of the program cannot open them afterwards.
 
 ### While the program is open
 
@@ -79,6 +82,7 @@ Changing the vault password also replaces the second key and encrypts everything
 ### What it does not protect against
 
 - **A compromised computer:** malware can read what you type, copy or show on the screen.
+- **An old copy of the whole file:** if someone replaces the vault with an earlier copy of itself, Lacre cannot tell.
 - **Unencrypted details:** the vault file reveals how many items it has and the approximate size of each. The preferences file stores the paths of vaults, backups and key files in plain text.
 - **Shared folders on Windows:** anyone who can read the folder can copy the encrypted vault. On Linux and macOS, the file is created for your user only.
 
