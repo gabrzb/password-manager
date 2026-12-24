@@ -1,10 +1,29 @@
-use rune::{Color, El, Icon, col, el, icon, row, text};
+use rune::{Color, El, Icon, Spring, col, el, icon, row, text};
 
 use super::{Tone, button, logo};
 use crate::core::model::Kind;
 use crate::ui::state::{Page, Screen, Session, State};
 use crate::ui::theme::{self, BODY, TITLE};
 use crate::ui::{format, icons};
+
+const BOLT: Spring = Spring::new(0.28, 0.12);
+
+/// Top of the bolt behind the current page. It has one place for all, so it can slide.
+fn bolt_top(page: Page) -> f32 {
+    let (index, lines) = match page {
+        Page::Home => (0, 0),
+        Page::All => (1, 1),
+        Page::Kind(Kind::Password) => (2, 1),
+        Page::Kind(Kind::Note) => (3, 1),
+        Page::Kind(Kind::Wifi) => (4, 1),
+        Page::Generator => (5, 2),
+        Page::Backup => (6, 2),
+        Page::Security => (7, 2),
+        Page::Trash => (8, 2),
+        Page::Preferences => (9, 2),
+    };
+    76.0 + index as f32 * 40.0 + lines as f32 * 21.0
+}
 
 pub fn sidebar(state: &State, session: &Session, current: Page) -> El {
     let item = |page, glyph, color, label: &str, total: Option<usize>| {
@@ -22,6 +41,15 @@ pub fn sidebar(state: &State, session: &Session, current: Page) -> El {
         .padding(16.0)
         .gap(4.0)
         .fill(theme::surface_navigation())
+        .child(
+            el().key("bolt")
+                .absolute(16.0, bolt_top(current))
+                .size(208.0, 36.0)
+                .radius(theme::RADIUS_CONTROL)
+                .fill(theme::surface_raised_identity())
+                .motion(BOLT)
+                .a11y_hidden(),
+        )
         .child(
             row()
                 .h(56.0)
@@ -100,7 +128,7 @@ fn entry(page: Page, current: bool, glyph: &'static Icon, color: Color, label: &
         .on_press(move |s: &mut State, tx: &mut rune::Tx| s.go(Screen::Page(page), tx))
         .child(icon(glyph, 18.0).color(color))
         .child(text(label).font(BODY).color(ink).grow(1.0).a11y_hidden());
-    item = if current { item.current(rune::Current::Page).fill(theme::surface_raised_identity()) } else { item.hover_fill(theme::surface_hover()) };
+    item = if current { item.current(rune::Current::Page) } else { item.hover_fill(theme::surface_hover()) };
     if let Some(total) = total {
         item = item.child(text(total.to_string()).font(BODY).color(theme::text_on_identity_muted()).a11y_hidden());
     }

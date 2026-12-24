@@ -73,7 +73,9 @@ impl App {
     fn unlock_until_it_turns(&mut self) {
         self.type_into("password", PASSWORD);
         self.press(Key::Enter);
+        let start = Instant::now();
         while self.state().opening.is_none() {
+            assert!(start.elapsed() < Duration::from_secs(30), "the vault never opened");
             self.poll();
             std::thread::sleep(Duration::from_millis(2));
         }
@@ -1083,4 +1085,19 @@ fn the_trash_hides_restores_and_finally_drops_entries() {
     app.click("dialog-confirm");
     assert!(!ids(&app).contains(&8));
     assert_eq!(used(&app), 6);
+}
+
+#[test]
+fn the_bolt_slides_to_the_row_of_the_current_page() {
+    let mut app = App::open(demo::items());
+    for name in ["Geral", "Todos os registros", "Senhas", "Notas segredo", "Wifi", "Gerador", "Backup", "Segurança", "Lixeira", "Preferências"] {
+        let row = format!("page-{name}");
+        app.click(&row);
+        assert_eq!(app.rt.presented("bolt").unwrap().0, app.rt.presented(&row).unwrap().0, "{name}");
+    }
+    let (x, y) = app.rt.find("page-Geral").unwrap();
+    app.rt.pointer_down(x, y);
+    app.rt.pointer_up(x, y);
+    let film = app.film("bolt", 20);
+    assert!(steps(&film, 1) > 3, "{film:?}");
 }

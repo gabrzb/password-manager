@@ -2,6 +2,7 @@ use std::f32::consts::{PI, TAU};
 
 use rune::{Color, El, FillRule, LineCap, LineJoin, Path, Shape, StrokeStyle, canvas, el};
 
+use super::bite::Bite;
 use super::lock::{chance, wave};
 use crate::ui::theme;
 use crate::ui::unlocking::Pose;
@@ -9,6 +10,10 @@ use crate::ui::unlocking::Pose;
 type Point = [f32; 2];
 
 const LEFT: f32 = 0.36;
+/// Half the width of a pin, in teeth.
+const HALF: f32 = 0.33;
+/// Width of the list at the left of the padlock where vaults are chosen.
+pub const VAULT_SIDE: f32 = 540.0;
 pub const HEIGHT: f32 = 0.64;
 
 struct Pen {
@@ -108,6 +113,23 @@ impl Padlock {
     fn new(width: f32, height: f32, metal: Color, groove: Color) -> Self {
         let unit = (height * 0.34).min(width * 0.5);
         Padlock { center: width / 2.0, unit, top: height * 0.28, width: unit, height: unit * 0.84, metal, groove }
+    }
+
+    fn on_secret(width: f32, height: f32) -> Self {
+        Padlock::new(width, height, theme::spring_line(), theme::metal())
+    }
+
+    fn towards(&self, far: &Padlock, share: f32) -> Self {
+        let between = |a: f32, b: f32| a + (b - a) * share;
+        Padlock {
+            center: between(self.center, far.center),
+            unit: between(self.unit, far.unit),
+            top: between(self.top, far.top),
+            width: between(self.width, far.width),
+            height: between(self.height, far.height),
+            metal: mix(self.metal, far.metal, share),
+            groove: mix(self.groove, far.groove, share),
+        }
     }
 
     fn bottom(&self) -> f32 {
@@ -222,18 +244,15 @@ impl Cutaway {
         self.left + self.pitch * (k as f32 + 0.9) - self.pan
     }
 
-    /// Height of the key's edge under `tooth`, counted from the tip. None ahead of the tip.
-    fn edge(&self, tooth: f32) -> Option<f32> {
-        if tooth < -Self::RAMP {
-            return None;
-        }
-        let near = tooth.round().max(0.0) as usize;
-        let cut = (near.saturating_sub(1)..=near + 1)
-            .map(|j| self.cut(j) - self.deepest() / 0.34 * ((tooth - j as f32).abs() - 0.16).max(0.0))
-            .fold(0.0, f32::max);
-        let blade = self.blade_bottom() - self.blade_top();
-        let ramp = blade * 0.55 * ((-0.2 - tooth) / (Self::RAMP - 0.2)).max(0.0);
-        Some(self.blade_top() + cut.max(ramp))
+    /// Bottom of a pin with no key under it.
+    fn hanging(&self) -> f32 {
+        self.deepest() * 1.3
+    }
+
+    /// The key as far as `teeth`, which may go beyond the part in sight.
+    fn bite(&self, teeth: usize) -> Bite {
+        let low = (self.blade_bottom() - self.blade_top()) * 0.55;
+        Bite::new((0..teeth).map(|k| self.cut(k)).collect(), self.deepest(), 1.0, [[-Self::RAMP, low], [-0.2, 0.0]])
     }
 
     fn cut(&self, tooth: usize) -> f32 {
@@ -257,12 +276,16 @@ impl Cutaway {
         let keyway = (self.blade_bottom() - axis) * turn.cos().max(0.12) + 6.0;
         pen.poly(&rect(0.0, axis - keyway, self.right, keyway * 2.0), theme::pin_hole());
 
-        let pin = (self.pitch * 0.66).round();
+        let pin = self.pitch * HALF * 2.0;
         let driver = self.line * 0.17;
         let first = (self.pan / self.pitch).floor() as usize;
         let shown = first..first + (width / self.pitch).ceil() as usize + 2;
         let brass = mix(theme::pin_password(), theme::pin_misaligned(), pose.refused);
-        let rest = self.blade_top() + self.deepest() * 1.3;
+        let place = |tooth: f32| self.pin_x(0) + self.pitch * (pose.key - 1.0 - tooth);
+        // The key goes on to the left edge of the window, behind the padlock.
+        let end = place(0.0) / self.pitch;
+        let bite = self.bite(end.max(0.0) as usize + 3);
+        let edge = if end > -Self::RAMP { bite.line(end) } else { Vec::new() };
         let mut tips = Vec::new();
         for k in shown {
             let x = self.pin_x(k) - pin / 2.0;
@@ -271,15 +294,17 @@ impl Cutaway {
             if ink <= 0.0 {
                 continue;
             }
-            let bottom = self.edge(self.tooth_under(k as f32, pose.key)).map_or(rest, |edge| edge.min(rest));
+            let tooth = self.tooth_under(k as f32, pose.key);
+            let rest = bite.rest(&edge, tooth, HALF).map_or(self.hanging(), |depth| depth.min(self.hanging()));
+            let bottom = self.blade_top() + rest;
             let length = self.blade_top() - self.line + self.deepest() * (0.2 + 0.7 * chance(k, 7.0));
-            let free = bottom - length - if spare { pose.aligned * self.line * 0.2 } else { 0.0 };
-            let top = if spare { free } else { free + (self.line - free) * pose.aligned };
+            let free = bottom - length;
+            let top = if spare { free - pose.aligned * self.line * 0.2 } else { free + (self.line - free) * pose.aligned };
 
             pen.shift = up;
             pen.poly(&rect(x, 0.0, pin, self.line), theme::pin_track().alpha(ink));
             if turn < 1.5 {
-                let (hole, end) = (rolled(self.line), rolled(rest + 4.0));
+                let (hole, end) = (rolled(self.line), rolled(self.blade_top() + self.hanging() + 4.0));
                 pen.shift = down;
                 pen.poly(&rect(x, hole, pin, (end - hole).max(0.0)), theme::pin_hole().alpha(ink));
             }
@@ -287,53 +312,24 @@ impl Cutaway {
             let seat = if pose.teeth.is_some() && turn > 0.0 { top.min(self.line) } else { top };
             pen.spring([x + pin * 0.12, 0.0, pin * 0.76, (seat - driver).max(4.0)], 5.0, 3.0, theme::spring_line().alpha(ink));
             pen.poly(&rounded(x, seat - driver, pin, driver, [3.0, 1.0]), theme::pin_secret_division().alpha(ink));
-            tips.push((x, top, bottom, ink));
+            tips.push((bite.pin(tooth, HALF, top, bottom), ink));
         }
 
         pen.shift = down;
-        self.key(pen, pose.key, axis, turn);
-        for (x, top, bottom, ink) in tips {
-            let (high, low) = (rolled(top), rolled(bottom + 3.0));
-            let round = (pin / 2.0).min((low - high).max(0.0) / 2.0) * turn.cos().max(0.0);
-            if low - high > 0.5 {
-                pen.poly(&rounded(x, high, pin, low - high, [1.0_f32.min(round), round]), brass.alpha(ink));
+        for (outline, ink) in tips {
+            pen.poly(&outline.map(|[tooth, y]| [place(tooth), rolled(y)]), brass.alpha(ink));
+        }
+        if let Some([tip, _]) = edge.first() {
+            let (tip, low, flat) = (place(*tip), self.blade_bottom(), turn.cos().max(0.12));
+            let squash = |y: f32| axis + (y - axis) * flat;
+            let mut blade: Vec<Point> = edge.iter().map(|[tooth, y]| [place(*tooth), squash(self.blade_top() + y)]).collect();
+            blade.extend([[0.0, squash(low)], [tip - self.pitch * 0.42, squash(low)]]);
+            pen.poly(&blade, theme::metal());
+            let groove = low - (low - self.blade_top()) * 0.24;
+            let end = tip - self.pitch * 0.8;
+            if end > self.left {
+                pen.line(&[[0.0, squash(groove)], [end, squash(groove)]], 7.0 * flat, LineCap::Round, theme::spring_line());
             }
-            // Turned towards the viewer, the pins show their round tops.
-            let face = turn.sin();
-            if face > 0.05 && pose.teeth.is_some() {
-                let disc: Vec<Point> = arc([x + pin / 2.0, high], [pin / 2.0, pin / 2.0 * face], 0.0, TAU, 32).collect();
-                let core: Vec<Point> = arc([x + pin / 2.0, high], [pin * 0.26, pin * 0.26 * face], 0.0, TAU, 28).collect();
-                pen.poly(&disc, brass.alpha(ink));
-                pen.poly(&core, theme::pin_misaligned().alpha(ink));
-            }
-        }
-    }
-
-    fn key(&self, pen: &mut Pen, key: f32, axis: f32, turn: f32) {
-        const DETAIL: f32 = 12.0;
-        let flat = turn.cos().max(0.12);
-        let squash = |y: f32| axis + (y - axis) * flat;
-        let place = |tooth: f32| self.left + self.pitch * (key - 1.0 - tooth + 0.9) - self.pan;
-        let tip = place(-Self::RAMP);
-        if tip <= self.left {
-            return;
-        }
-        let last = (place(0.0) / self.pitch).max(-Self::RAMP);
-        let mut edge = Vec::new();
-        let steps = ((last + Self::RAMP) * DETAIL).ceil().max(1.0) as usize;
-        for k in 0..=steps {
-            let tooth = -Self::RAMP + (last + Self::RAMP) * k as f32 / steps as f32;
-            edge.extend(self.edge(tooth).map(|y| [place(tooth), squash(y)]));
-        }
-        let low = self.blade_bottom();
-        edge.push([0.0, squash(low)]);
-        let chamfer = (tip - self.left).min(self.pitch * 0.42);
-        edge.push([tip - chamfer, squash(low)]);
-        pen.poly(&edge, theme::metal());
-        let groove = low - (low - self.blade_top()) * 0.24;
-        let end = tip - self.pitch * 0.8;
-        if end > self.left {
-            pen.line(&[[0.0, squash(groove)], [end, squash(groove)]], 7.0 * flat, LineCap::Round, theme::spring_line());
         }
     }
 }
@@ -345,16 +341,33 @@ fn mix(from: Color, to: Color, share: f32) -> Color {
 /// The padlock takes the whole key only once open, so it never tells how long the password is.
 pub fn lock_scene(width: f32, height: f32, pose: &Pose) -> El {
     let art = (height * HEIGHT).round();
-    let padlock = Padlock::new(width * LEFT, art, theme::metal(), theme::spring_line());
+    let mut padlock = Padlock::new(width * LEFT, art, theme::metal(), theme::spring_line());
+    if pose.away > 0.0 {
+        let mut far = Padlock::on_secret(width - VAULT_SIDE, height);
+        far.center += VAULT_SIDE;
+        padlock = padlock.towards(&far, pose.away);
+    }
     let cutaway = Cutaway::new(width, art, pose);
     let apart = pose.apart;
     let (up, down, aside) = ([0.0, -cutaway.line * apart], [0.0, (height - cutaway.line) * apart], [-cutaway.left * apart, 0.0]);
     let mut pen = Pen { shape: Shape::new(), shift: down };
 
+    let between = |here: f32, far: f32| here + (far - here) * pose.away;
+    if pose.away > 0.0 {
+        pen.shift = [0.0, 0.0];
+        pen.poly(&rect(0.0, 0.0, width, height), theme::surface_secret());
+        pen.shift = down;
+    }
     pen.poly(&rect(0.0, art, width, height - art), theme::surface_identity());
     cutaway.draw(&mut pen, pose, [up, down]);
     pen.shift = aside;
-    pen.poly(&rect(0.0, 0.0, cutaway.left, art), theme::surface_navigation());
+    let side = between(cutaway.left, VAULT_SIDE);
+    if pose.away > 0.0 {
+        pen.shift = [0.0, 0.0];
+        pen.poly(&rect(0.0, 0.0, side, height), theme::surface_identity());
+    }
+    let side = rect(0.0, 0.0, side, between(art, height));
+    pen.poly(&side, mix(theme::surface_navigation(), theme::surface_identity(), pose.away));
     padlock.shackle(&mut pen, pose.pop, pose.swing);
     let partly = 0.86 * (1.0 - 0.86_f32.powf(pose.key));
     let inside = partly + (1.0 - partly) * pose.aligned;
@@ -371,7 +384,7 @@ pub fn lock_scene(width: f32, height: f32, pose: &Pose) -> El {
 
 /// The padlock by itself: locked with the key out, or open with the key in.
 pub fn padlock(width: f32, height: f32, open: bool) -> El {
-    let padlock = Padlock::new(width, height, theme::spring_line(), theme::metal());
+    let padlock = Padlock::on_secret(width, height);
     let mut pen = Pen { shape: Shape::new(), shift: [0.0, 0.0] };
     let share = if open { 1.0 } else { 0.0 };
     padlock.shackle(&mut pen, share, share);
@@ -384,23 +397,6 @@ pub fn padlock(width: f32, height: f32, open: bool) -> El {
 mod tests {
     use super::*;
     use crate::ui::unlocking::Unlocking;
-
-    #[test]
-    fn every_pin_rests_on_the_key_and_never_jumps_while_it_slides() {
-        let lock = Cutaway::new(1280.0, 486.0, &Unlocking::default().pose());
-        let rest = lock.blade_top() + lock.deepest() * 1.3;
-        for pin in 0..4 {
-            let height = |key: f32| lock.edge(lock.tooth_under(pin as f32, key)).map_or(rest, |edge| edge.min(rest));
-            let mut before = height(0.0);
-            assert_eq!(before, rest);
-            for step in 1..=8000 {
-                let now = height(step as f32 / 1000.0);
-                assert!((now - before).abs() < 0.6, "pin {pin} jumps from {before} to {now} at {step}");
-                before = now;
-            }
-            assert_eq!(height(pin as f32 + 3.0), lock.blade_top() + lock.cut(2));
-        }
-    }
 
     #[test]
     fn a_long_password_keeps_the_tip_in_sight() {

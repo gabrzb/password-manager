@@ -97,7 +97,8 @@ pub fn view(state: &State, cx: &mut Cx<State>) -> El {
         .px((width * 0.09).min(120.0))
         .gap(64.0)
         .center_y()
-        .opacity(1.0 - (pose.swing * 1.4).min(1.0))
+        // Never fully clear: that would take the focus and the first letters away.
+        .opacity((1.0 - (pose.swing * 1.4).max(pose.apart * 12.0)).max(0.01))
         .opacity_motion(Curve::Instant)
         .child(vault)
         .child(form);
