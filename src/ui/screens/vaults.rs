@@ -57,7 +57,7 @@ pub fn view(state: &State) -> El {
                 .gap(12.0)
                 .center_y()
                 .child(logo())
-                .child(text("Lacre").font(TITLE).color(theme::text_on_identity())),
+                .child(text("Keepo").font(TITLE).color(theme::text_on_identity())),
         )
         .child(el().grow(1.0))
         .child(text(title).font(DISPLAY).color(theme::text_on_identity()).mb(if first { 12.0 } else { 32.0 }))

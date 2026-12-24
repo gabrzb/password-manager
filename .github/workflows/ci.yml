@@ -36,7 +36,7 @@ jobs:
       - run: cargo test --locked
       - run: cargo build --release --locked
 
-  # Rune draws on phones, but Lacre has no phone package yet: these jobs only prove it compiles.
+  # Rune draws on phones, but Keepo has no phone package yet: these jobs only prove it compiles.
   ios:
     name: iOS
     runs-on: macos-latest

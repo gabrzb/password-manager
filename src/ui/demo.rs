@@ -56,7 +56,7 @@ pub fn items() -> Vec<(Id, Item)> {
 }
 
 pub fn fill(state: &mut State, dir: &TempDir, items: Vec<(Id, Item)>) {
-    let path = dir.0.join("Casa Aroeira.lacre");
+    let path = dir.0.join("Casa Aroeira.keepo");
     let mut vault = Vault::create_with(&path, PASSWORD, LIGHT).unwrap();
     vault.apply(&items, &[]).unwrap();
     state.path = path;
@@ -67,7 +67,7 @@ pub fn fill(state: &mut State, dir: &TempDir, items: Vec<(Id, Item)>) {
 pub static SCENES: &[(&str, fn(&mut State))] = &[
     ("create", |s| s.show(Screen::Create)),
     ("login", |s| {
-        s.path = "/home/marina/Documentos/Casa Aroeira.lacre".into();
+        s.path = "/home/marina/Documentos/Casa Aroeira.keepo".into();
         s.show(Screen::Login);
         s.form.password = rune::TextEdit::new("tamanduá-li").secure();
     }),
@@ -94,7 +94,7 @@ pub static SCENES: &[(&str, fn(&mut State))] = &[
         s.settings.remember(&s.path.clone()).backup_folder = s.path.parent().map(Into::into);
     }),
     ("refused", |s| {
-        s.path = "/home/marina/Documentos/Casa Aroeira.lacre".into();
+        s.path = "/home/marina/Documentos/Casa Aroeira.keepo".into();
         s.show(Screen::Login);
         s.login_failed = true;
     }),
@@ -192,7 +192,7 @@ pub static SCENES: &[(&str, fn(&mut State))] = &[
         s.generate();
     }),
     ("vaults", |s| {
-        for path in ["/home/marina/Trabalho.lacre", "/home/marina/Documentos/Casa Aroeira.lacre"] {
+        for path in ["/home/marina/Trabalho.keepo", "/home/marina/Documentos/Casa Aroeira.keepo"] {
             s.settings.remember(std::path::Path::new(path));
         }
         s.show(Screen::Vaults);

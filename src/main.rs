@@ -1,7 +1,7 @@
 fn main() {
     #[cfg(unix)]
     forbid_core_dumps();
-    lacre::ui::run();
+    keepo::ui::run();
 }
 
 /// A crash dump would write the open vault to disk. One byte, not zero: Linux still hands dumps

@@ -8,6 +8,7 @@ PLAN*.md
 plano*.md
 
 # Personal data: vaults and passwords exported from browsers
+*.keepo
 *.lacre
 *.csv
 

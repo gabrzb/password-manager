@@ -1,15 +1,17 @@
-# Lacre
+# Keepo
 
 [![CI](https://github.com/gabrzb/password-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/gabrzb/password-manager/actions/workflows/ci.yml)
 
 A desktop password manager that works offline. Passwords, notes and Wi-Fi networks live in one encrypted file, wherever you choose to keep it. There is no account and no server.
 
-![Lacre's password list, grouped by folder, with warnings for repeated and very common passwords](assets/screenshots/passwords.png)
+![Keepo's password list, grouped by folder, with warnings for repeated and very common passwords](assets/screenshots/passwords.png)
 
 > [!WARNING]
 > There is no password recovery. If you forget the vault password, or lose the key file when the vault requires one, you lose access to everything, including the backups.
 
-Lacre is at version 0.1.0, has had no external audit and has no installer yet, so you need to [build it](#installation). The interface is in Brazilian Portuguese only.
+Keepo was called Lacre before. It still opens `.lacre` vaults and backups, and moves the old preferences to the new folder.
+
+It is at version 0.1.0, has had no external audit and has no installer yet, so you need to [build it](#installation). The interface is in Brazilian Portuguese only.
 
 ## Features
 
@@ -34,10 +36,10 @@ You need stable [Rust](https://rustup.rs) and a C compiler, which builds the bun
 git clone https://github.com/gabrzb/password-manager.git
 cd password-manager
 cargo build --release --locked
-./target/release/lacre
+./target/release/keepo
 ```
 
-On Windows, the program is at `target\release\lacre.exe`. On Linux with X11, also install the `libxkbcommon-x11` library (`libxkbcommon-x11-0` on Ubuntu).
+On Windows, the program is at `target\release\keepo.exe`. On Linux with X11, also install the `libxkbcommon-x11` library (`libxkbcommon-x11-0` on Ubuntu).
 
 | System | Status |
 | --- | --- |
@@ -46,7 +48,7 @@ On Windows, the program is at `target\release\lacre.exe`. On Linux with X11, als
 
 ## Getting started
 
-1. Create a vault with a strong password. Lacre refuses easy ones, including common words and phrases in Portuguese. Four or more unrelated words work well.
+1. Create a vault with a strong password. Keepo refuses easy ones, including common words and phrases in Portuguese. Four or more unrelated words work well.
 2. To bring passwords from another program, export a CSV and click **Importar CSV** (Import CSV) on the **Todos os registros** (All entries) page. Delete the CSV afterwards, because it holds everything unprotected.
 3. Under **Backup**, choose a folder, preferably on another disk.
 
@@ -65,8 +67,8 @@ On macOS, use `Cmd` instead of `Ctrl`.
 
 1. Argon2id (256 MiB of memory, 3 passes) turns the vault password into a key. If the vault uses a key file, it goes into this step too.
 2. That key unlocks a second, randomly generated key, which encrypts the entries.
-3. Each entry is encrypted separately with XChaCha20-Poly1305. Lacre refuses to open the vault if an entry was altered or swapped with another.
-4. An authenticated manifest covers the whole set of entries, so Lacre also refuses a vault where another program removed, added or rolled back an entry.
+3. Each entry is encrypted separately with XChaCha20-Poly1305. Keepo refuses to open the vault if an entry was altered or swapped with another.
+4. An authenticated manifest covers the whole set of entries, so Keepo also refuses a vault where another program removed, added or rolled back an entry.
 
 Changing the vault password also replaces the second key and encrypts everything again. Older backups still open with the password they were made with.
 
@@ -82,7 +84,7 @@ Vaults from before the manifest are upgraded the first time they open, and older
 ### What it does not protect against
 
 - **A compromised computer:** malware can read what you type, copy or show on the screen.
-- **An old copy of the whole file:** if someone replaces the vault with an earlier copy of itself, Lacre cannot tell.
+- **An old copy of the whole file:** if someone replaces the vault with an earlier copy of itself, Keepo cannot tell.
 - **Unencrypted details:** the vault file reveals how many items it has and the approximate size of each. The preferences file stores the paths of vaults, backups and key files in plain text.
 - **Shared folders on Windows:** anyone who can read the folder can copy the encrypted vault. On Linux and macOS, the file is created for your user only.
 
@@ -99,17 +101,17 @@ CI runs the first form. The second only works on Linux, in a graphical session.
 
 | What | Where |
 | --- | --- |
-| Vault (`.lacre`) | In the folder you choose |
-| Preferences | `~/.config/lacre/settings.json`, or under `$XDG_CONFIG_HOME/lacre` |
-| Backups | In the chosen folder, named like `Casa-20261222T120000Z.lacre` |
+| Vault (`.keepo`) | In the folder you choose |
+| Preferences | `~/.config/keepo/settings.json`, or under `$XDG_CONFIG_HOME/keepo` |
+| Backups | In the chosen folder, named like `Casa-20261222T120000Z.keepo` |
 
 Each copy is reopened, decrypted and compared with the vault before it counts as a backup. When you restore one, the current vault is kept next to it with `-before-restore` in its name.
 
-Automatic backups run at the chosen hour while the vault is open, and when the vault closes if something changed. Only they delete old copies. With the default retention of 1 year, Lacre keeps every copy from the last 48 hours, plus the newest copy from each of the last 7 days, 4 weeks and 12 months that have one.
+Automatic backups run at the chosen hour while the vault is open, and when the vault closes if something changed. Only they delete old copies. With the default retention of 1 year, Keepo keeps every copy from the last 48 hours, plus the newest copy from each of the last 7 days, 4 weeks and 12 months that have one.
 
 ## Development
 
-Lacre is written in Rust, with its interface built on [Rune](https://github.com/anomalyco/rune) and its storage on SQLite.
+Keepo is written in Rust, with its interface built on [Rune](https://github.com/anomalyco/rune) and its storage on SQLite.
 
 ```text
 src/core/            encryption, vault, backups, import and generator, with no interface
@@ -138,4 +140,4 @@ The scenes are in [`src/ui/demo.rs`](src/ui/demo.rs). Do not enable `inspect` in
 
 ## License
 
-Lacre's code is released under the [MIT license](LICENSE). The icons, font and word list keep the licenses listed under [Credits](#credits).
+Keepo's code is released under the [MIT license](LICENSE). The icons, font and word list keep the licenses listed under [Credits](#credits).

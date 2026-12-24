@@ -9,7 +9,7 @@ use super::editor::Editor;
 use super::state::{Form, Screen, Session, State, fresh_id};
 use crate::core::{crypto, keyfile};
 use crate::core::model::{Item, Kind};
-use crate::core::vault::{Error, Vault};
+use crate::core::vault::{EXTENSIONS, Error, Vault};
 
 const TURN: Duration = Duration::from_millis(320);
 const FREE_ATTEMPTS: u32 = 3;
@@ -23,7 +23,7 @@ fn wait(failures: u32) -> u32 {
 }
 
 fn vault_filter() -> Vec<(String, Vec<String>)> {
-    vec![("Cofre do Lacre".into(), vec!["lacre".into()])]
+    vec![("Cofre do Keepo".into(), EXTENSIONS.map(Into::into).into())]
 }
 
 impl State {
@@ -107,7 +107,7 @@ impl State {
         let options = FileDialogOptions {
             title: "Onde guardar o cofre".into(),
             directory: documents,
-            file_name: Some(format!("{name}.lacre")),
+            file_name: Some(format!("{name}.keepo")),
             filters: vault_filter(),
             ..Default::default()
         };
@@ -119,8 +119,8 @@ impl State {
     }
 
     pub fn create_at(&mut self, mut path: PathBuf) {
-        if path.extension().is_none_or(|extension| extension != "lacre") {
-            path.as_mut_os_string().push(".lacre");
+        if !EXTENSIONS.iter().any(|known| path.extension().is_some_and(|extension| extension == *known)) {
+            path.as_mut_os_string().push(".keepo");
         }
         let password = Zeroizing::new(self.form.new.text.clone());
         let (target, options) = (path.clone(), self.default_options());

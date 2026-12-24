@@ -30,7 +30,7 @@ unshare -rn bash -euo pipefail -c '
         awk "/^Tcp: [0-9-]/ {t=\$6} /^Udp: [0-9]/ {u=\$5} END {print t+u}" /proc/net/snmp
     }
     attempts6() { awk "\$1==\"Udp6OutDatagrams\" {print \$2}" /proc/net/snmp6; }
-    ./target/release/lacre & app=$!
+    ./target/release/keepo & app=$!
     trap "kill $app 2>/dev/null || true" EXIT
     sleep 5
     kill -0 $app 2>/dev/null || { echo "FAILED: the app exited" >&2; exit 1; }

@@ -427,13 +427,13 @@ fn a_new_vault_needs_a_strong_password_typed_twice() {
     app.click("save");
     assert!(app.notice().starts_with("Senha fraca"));
     let target = app.dir.0.join("nova");
-    let _ = Vault::create_with(&app.dir.0.join("outro.lacre"), PASSWORD, LIGHT).unwrap();
+    let _ = Vault::create_with(&app.dir.0.join("outro.keepo"), PASSWORD, LIGHT).unwrap();
     app.rt.update(move |s, _| {
         s.form.new = TextEdit::new(PASSWORD).secure();
         s.create_at(target);
     });
     app.settle();
-    assert_eq!(app.state().path, app.dir.0.join("nova.lacre"));
+    assert_eq!(app.state().path, app.dir.0.join("nova.keepo"));
     assert_eq!(app.state().screen, Screen::Page(Page::Home));
 }
 
@@ -615,7 +615,7 @@ fn a_vault_never_opens_after_the_computer_locks() {
     app.settle();
     assert!(app.state().session.is_none());
 
-    let target = app.dir.0.join("nova.lacre");
+    let target = app.dir.0.join("nova.keepo");
     let created = target.clone();
     app.rt.update(move |s, tx| {
         s.show(Screen::Create);

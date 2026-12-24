@@ -1,3 +1,6 @@
+/// The second one is from before the program was renamed.
+pub const EXTENSIONS: [&str; 2] = ["keepo", "lacre"];
+
 pub mod backup;
 pub(crate) mod partial;
 pub mod restore;
@@ -15,6 +18,7 @@ use sha2::{Digest, Sha256};
 use crate::core::crypto::{self, Cost, Key, SALT_LEN};
 use crate::core::model::{Id, Item};
 
+/// Kept from the old name, like the "lacre/1" contexts: existing vaults depend on them.
 const APPLICATION_ID: i32 = 0x4C61_6372;
 /// Formats 1 and 2 had no manifest. Such a vault is upgraded the first time it opens.
 const OLD_FORMAT: i32 = 1;
@@ -46,15 +50,15 @@ impl fmt::Display for Error {
             Error::Sqlite(e) => write!(f, "Falha no arquivo do cofre: {e}"),
             Error::File(e) => write!(f, "Não foi possível usar o arquivo: {e}"),
             Error::WeakPassword => f.write_str("Senha fraca. Use mais palavras ou caracteres"),
-            Error::NotAVault => f.write_str("Este arquivo não é um cofre do Lacre"),
-            Error::NewerFormat => f.write_str("Este cofre foi criado por uma versão mais nova do Lacre"),
-            Error::ChangedOutside => f.write_str("O arquivo mudou fora do Lacre. Abra o cofre de novo"),
-            Error::Tampered => f.write_str("Registros deste cofre foram apagados ou trocados fora do Lacre. Abra um backup"),
+            Error::NotAVault => f.write_str("Este arquivo não é um cofre do Keepo"),
+            Error::NewerFormat => f.write_str("Este cofre foi criado por uma versão mais nova do Keepo"),
+            Error::ChangedOutside => f.write_str("O arquivo mudou fora do Keepo. Abra o cofre de novo"),
+            Error::Tampered => f.write_str("Registros deste cofre foram apagados ou trocados fora do Keepo. Abra um backup"),
             Error::OtherVault => f.write_str("Este backup é de outro cofre"),
             Error::BadCopy => f.write_str("A cópia saiu diferente do cofre e foi descartada"),
             Error::NeedsKeyFile => f.write_str("Este cofre também pede o arquivo-chave. Escolha o arquivo"),
             Error::KeyFileUnavailable(e) => write!(f, "Arquivo-chave indisponível. Conecte o pendrive ou escolha o arquivo: {e}"),
-            Error::NotAKeyFile => f.write_str("Este arquivo não é um arquivo-chave do Lacre ou está danificado"),
+            Error::NotAKeyFile => f.write_str("Este arquivo não é um arquivo-chave do Keepo ou está danificado"),
         }
     }
 }
@@ -423,11 +427,11 @@ fn read_items_with(
 }
 
 fn key_context(vault_id: &Id) -> Vec<u8> {
-    [b"lacre/2/key/", &vault_id[..]].concat()
+    [b"keepo/2/key/", &vault_id[..]].concat()
 }
 
 fn manifest_context(vault_id: &Id) -> Vec<u8> {
-    [b"lacre/2/manifest/", &vault_id[..]].concat()
+    [b"keepo/2/manifest/", &vault_id[..]].concat()
 }
 
 fn item_context(id: &Id) -> Vec<u8> {
