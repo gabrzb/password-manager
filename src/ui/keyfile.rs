@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::PathBuf;
-use std::sync::PoisonError;
+use std::sync::{Arc, PoisonError};
 
 use rune::{FileDialogOptions, Tx};
 use zeroize::Zeroizing;
@@ -75,7 +75,7 @@ impl State {
     ) {
         let Some(session) = &self.session else { return };
         let vault = session.vault.clone();
-        let owner = vault.clone();
+        let owner = Arc::downgrade(&vault);
         let path = self.path.clone();
         let password = Zeroizing::new(self.form.password.text.clone());
         self.notice = None;

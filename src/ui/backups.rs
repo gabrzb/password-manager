@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
@@ -16,19 +16,23 @@ const CHECK_EVERY: SignedDuration = SignedDuration::from_mins(1);
 const RETRY_AFTER: SignedDuration = SignedDuration::from_hours(1);
 
 fn write(
-    vault: &Mutex<Vault>,
+    vault: Arc<Mutex<Vault>>,
     folder: &PathBuf,
     prune: Option<Keep>,
     progress: impl Fn(usize, usize),
 ) -> Result<Vec<Backup>, Error> {
-    let vault = vault.lock().unwrap_or_else(PoisonError::into_inner);
+    let (snapshot, archive) = {
+        let mut vault = vault.lock().unwrap_or_else(PoisonError::into_inner);
+        (vault.snapshot()?, vault.archive()?)
+    };
+    drop(vault);
     let now = Timestamp::now();
-    vault.back_up_with(folder, now, progress)?;
+    archive.save(&snapshot, folder, now, progress)?;
     // Only the automatic routine deletes old copies; a manual backup never removes files.
     if let Some(keep) = prune {
-        vault.prune_backups(folder, now, &TimeZone::system(), keep)?;
+        archive.prune(folder, now, &TimeZone::system(), keep)?;
     }
-    vault.backups(folder)
+    archive.list(folder)
 }
 
 impl State {
@@ -86,9 +90,13 @@ impl State {
         let Some(folder) = self.backup_folder() else { return };
         let Some(session) = &self.session else { return };
         let vault = session.vault.clone();
-        let owner = vault.clone();
+        let owner = Arc::downgrade(&vault);
         self.run(
-            move || vault.lock().unwrap_or_else(PoisonError::into_inner).backups(&folder),
+            move || {
+                let archive = vault.lock().unwrap_or_else(PoisonError::into_inner).archive()?;
+                drop(vault);
+                archive.list(&folder)
+            },
             move |state, result, _| {
                 let Some(session) = state.same_session(&owner) else { return };
                 session.next_backup_check = Timestamp::now();
@@ -105,8 +113,8 @@ impl State {
     }
 
     /// The session a finished job belongs to, unless it was locked meanwhile.
-    pub fn same_session(&mut self, vault: &Arc<Mutex<Vault>>) -> Option<&mut Session> {
-        self.session.as_mut().filter(|session| Arc::ptr_eq(&session.vault, vault))
+    pub fn same_session(&mut self, vault: &Weak<Mutex<Vault>>) -> Option<&mut Session> {
+        self.session.as_mut().filter(|session| Arc::as_ptr(&session.vault) == vault.as_ptr())
     }
 
     pub fn back_up(&mut self, automatic: bool) {
@@ -131,9 +139,9 @@ impl State {
             }
         };
         let vault = session.vault.clone();
-        let owner = vault.clone();
+        let owner = Arc::downgrade(&vault);
         self.run(
-            move || write(&vault, &folder, prune, progress),
+            move || write(vault, &folder, prune, progress),
             move |state, result, tx| {
                 if let Some(session) = state.same_session(&owner) {
                     session.backing_up = false;
@@ -151,9 +159,6 @@ impl State {
                     Ok(list) => {
                         if let Some(session) = state.same_session(&owner) {
                             session.backups = Some(list);
-                        }
-                        if state.quitting {
-                            tx.quit();
                         }
                         state.tell("Backup gravado");
                     }
@@ -203,15 +208,14 @@ impl State {
     pub fn back_up_on_close(&mut self) -> bool {
         let (true, Some(folder)) = (self.automatic_backup(), self.backup_folder()) else { return false };
         let Some(session) = &self.session else { return false };
-        if !session.changed || session.backing_up {
+        if !session.changed {
             return session.backing_up;
         }
         let vault = session.vault.clone();
         let prune = Some(self.known().backup_keep);
         self.run(
-            move || write(&vault, &folder, prune, |_, _| {}).map(drop),
-            |state, result, tx| match result {
-                Ok(()) if state.quitting => tx.quit(),
+            move || write(vault, &folder, prune, |_, _| {}).map(drop),
+            |state, result, _| match result {
                 Ok(()) => state.tell("Backup gravado ao fechar o cofre"),
                 Err(e) => {
                     state.quitting = false;
@@ -237,5 +241,30 @@ impl State {
             self.tell("Gravando o backup antes de fechar");
         }
         !waiting
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::testing::{LIGHT, PASSWORD, TempDir, login, new_id};
+
+    #[test]
+    fn a_slow_backup_does_not_hold_the_vault() {
+        let dir = TempDir::new();
+        let mut vault = Vault::create_with(&dir.vault(), PASSWORD, LIGHT).unwrap();
+        vault.apply(&[(new_id(), login("A", "one"))], &[]).unwrap();
+        let vault = Arc::new(Mutex::new(vault));
+        let owner = vault.clone();
+        let saved = std::cell::Cell::new(false);
+        let list = write(vault, &dir.0, None, |_, _| {
+            assert_eq!(Arc::strong_count(&owner), 1);
+            owner.try_lock().unwrap().apply(&[(new_id(), login("B", "two"))], &[]).unwrap();
+            saved.set(true);
+        })
+        .unwrap();
+        assert!(saved.get());
+        assert_eq!(list[0].state, crate::core::vault::backup::State::Intact { entries: 1 });
+        assert_eq!(owner.lock().unwrap().items().unwrap().len(), 2);
     }
 }
