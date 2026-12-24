@@ -1,10 +1,14 @@
+use std::collections::HashSet;
 use std::fmt;
+use std::sync::LazyLock;
 
 use argon2::{Algorithm, Argon2, Block, Params, Version};
 use chacha20poly1305::aead::{Aead, Payload};
 use chacha20poly1305::{KeyInit, XChaCha20Poly1305, XNonce};
 use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
 use zeroize::{Zeroize, Zeroizing};
+use zxcvbn::Score;
 
 pub const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 24;
@@ -123,13 +127,42 @@ fn cipher(key: &Key) -> XChaCha20Poly1305 {
     XChaCha20Poly1305::new((&*key.0).into())
 }
 
-pub fn is_strong(password: &str) -> bool {
-    zxcvbn::zxcvbn(password, &[]).score() >= zxcvbn::Score::Three
+/// Portuguese words and passwords without accents, most used first. zxcvbn only knows English ones.
+const COMMON: &str = include_str!("../../assets/words/common-pt.txt");
+
+/// The rest of the dictionary comes last: its order is alphabetical and says nothing about use.
+static PORTUGUESE: LazyLock<Vec<&str>> = LazyLock::new(|| {
+    let common: HashSet<&str> = COMMON.lines().collect();
+    COMMON.lines().chain(super::generator::WORDS.lines().filter(|word| !common.contains(word))).collect()
+});
+
+fn without_accents(password: &str) -> Zeroizing<String> {
+    let mut plain = Zeroizing::new(String::with_capacity(password.len() * 3));
+    plain.extend(password.nfd().filter(|c| !is_combining_mark(*c)));
+    plain
 }
 
-/// Whether the password is on the list of leaked favourites that zxcvbn carries.
+fn score(password: &str) -> Score {
+    zxcvbn::zxcvbn(&without_accents(password), &PORTUGUESE).score()
+}
+
+/// Enough for a site, which limits how often a password can be tried.
+pub fn is_strong(password: &str) -> bool {
+    score(password) >= Score::Three
+}
+
+/// Whoever copies the vault can try passwords without limit, so its own password needs more.
+pub fn is_strong_master(password: &str) -> bool {
+    score(password) >= Score::Four
+}
+
+/// Whether the password is a widely used one, in English or Portuguese.
 pub fn is_common(password: &str) -> bool {
     use zxcvbn::feedback::Warning::*;
+    let plain = Zeroizing::new(without_accents(password).to_lowercase());
+    if COMMON.lines().any(|common| common == *plain) {
+        return true;
+    }
     let rated = zxcvbn::zxcvbn(password, &[]);
     let warning = rated.feedback().and_then(|feedback| feedback.warning());
     matches!(warning, Some(ThisIsATop10Password | ThisIsATop100Password | ThisIsACommonPassword))
@@ -217,11 +250,38 @@ mod tests {
             assert!(!is_strong(weak), "{weak}");
         }
         assert!(is_strong("tamanduá-lilás-gosta-de-pão"));
-        for common in ["123456", "password123", "iloveyou", "flamengo"] {
+        for common in ["123456", "password123", "iloveyou", "flamengo", "deusefiel", "Coração"] {
             assert!(is_common(common), "{common}");
         }
         for uncommon in ["", "xk4Zq", "marina2024", "tamanduá-lilás-gosta-de-pão"] {
             assert!(!is_common(uncommon), "{uncommon}");
+        }
+    }
+
+    #[test]
+    fn portuguese_phrases_are_weak_for_a_vault() {
+        for weak in [
+            "deusefiel", "batatinha123", "euteamo123", "felizaniversario", "senhadobanco",
+            "FelizAniversario", "feliz aniversário", "f3l1z4n1v3rs4r10", "oirasrevinazilef", "eu te amo",
+            "coração", "flamengo2024", "minhasenhaforte", "jesuscristo1", "maria e joão", "cachorro-quente",
+        ] {
+            assert!(!is_strong_master(weak), "{weak}");
+        }
+        for strong in ["tamanduá-lilás-gosta-de-pão", "jabuti-varanda-82-chuva", "tR7#kQ2v-Lx9dK4p"] {
+            assert!(is_strong_master(strong), "{strong}");
+        }
+    }
+
+    #[test]
+    fn every_generated_phrase_can_guard_a_vault() {
+        use crate::core::generator::{MIN_WORDS, Options, generate};
+        let options = Options {
+            length: 0, lower: true, upper: false, digits: false, symbols: false,
+            skip_lookalikes: false, by_words: true, words: MIN_WORDS,
+        };
+        for _ in 0..100 {
+            let phrase = generate(&options).unwrap();
+            assert!(is_strong_master(&phrase), "{}", *phrase);
         }
     }
 }

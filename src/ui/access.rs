@@ -96,7 +96,7 @@ impl State {
         if name.is_empty() {
             return self.fail("Dê um nome ao cofre");
         }
-        if !crypto::is_strong(&self.form.new.text) {
+        if !crypto::is_strong_master(&self.form.new.text) {
             return self.fail("Senha fraca. Junte quatro ou mais palavras que não combinam entre si");
         }
         if self.form.new.text != self.form.repeat.text {
