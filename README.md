@@ -44,7 +44,16 @@ On Windows, the program is at `target\release\keepo.exe`. On Linux with X11, als
 | System | Status |
 | --- | --- |
 | Linux, Windows and macOS | Built and tested in CI |
-| Android and iOS | CI checks that the code compiles, but there is no app yet |
+| Android | Has a phone layout, tried on an emulator. No package is published yet |
+| iOS | CI checks that the code compiles, but there is no app yet |
+
+To put it on an Android device, install the [Rune](https://github.com/anomalyco/rune) command line and the tools listed in its `ANDROID.md`, then run:
+
+```sh
+rune android run --manifest-path android/Cargo.toml --abi arm64-v8a
+```
+
+On Android the vault lives inside the app and is deleted with it. **Backup** saves a copy wherever you choose; there are no automatic backups there.
 
 ## Getting started
 
