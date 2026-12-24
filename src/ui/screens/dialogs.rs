@@ -141,7 +141,7 @@ pub fn view(state: &State, session: &Session, dialog: &Dialog) -> El {
             (
                 format!("Excluir o cofre {vault}?"),
                 format!("Todos os registros somem. Os backups já gravados continuam. Digite {vault} para confirmar."),
-                "Excluir cofre",
+                if state.busy { "Excluindo" } else { "Excluir cofre" },
             )
         }
         Dialog::Discard(_) => {
