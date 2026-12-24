@@ -74,7 +74,6 @@ pub fn button(tone: Tone, key: &str, glyph: Option<&'static Icon>, label: &str) 
     button.child(text(label).font(BODY).color(look.ink).a11y_hidden())
 }
 
-/// A disabled look for a control that was given no action.
 pub fn disabled(control: El) -> El {
     control.disabled(true).focusable(false).opacity(0.45)
 }

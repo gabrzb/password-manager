@@ -13,12 +13,10 @@ pub struct Editor {
     pub kind: Kind,
     pub folder: Option<Id>,
     pub name: TextEdit,
-    /// Username of a password, security type of a network.
     pub detail: TextEdit,
     pub site: TextEdit,
     pub secret: TextEdit,
     pub totp: TextEdit,
-    /// Notes of a password or network, or the text of a note.
     pub notes: TextEdit,
     original: Option<Entry>,
 }
@@ -128,7 +126,6 @@ impl Editor {
             folder: self.folder,
             created: original.map_or(now, |entry| entry.created),
             updated: now,
-            // A dismissed warning belongs to the old password.
             ignored: kept.is_some_and(|entry| entry.ignored),
             password_set: Some(kept.map_or(now, Entry::password_since)),
             history: original.map_or(Vec::new(), |entry| entry.history_after(&content, now)),

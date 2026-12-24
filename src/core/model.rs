@@ -7,7 +7,6 @@ use super::totp::Totp;
 
 const BLOCK: usize = 256;
 const KEPT_OLD: usize = 10;
-/// How long the trash keeps an entry.
 pub const TRASH_DAYS: i64 = 30;
 const DAY: i64 = 24 * 60 * 60;
 
@@ -30,20 +29,15 @@ pub enum Item {
 pub struct Entry {
     pub name: String,
     pub folder: Option<Id>,
-    /// Unix seconds, UTC.
     pub created: i64,
     pub updated: i64,
     pub content: Content,
-    /// The user dismissed the warning about this password.
     #[serde(default)]
     pub ignored: bool,
-    /// Passwords this entry had before, newest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub history: Vec<OldPassword>,
-    /// When it went to the trash, in Unix seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deleted: Option<i64>,
-    /// When the current password was set; entries from before this field have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password_set: Option<i64>,
 }
@@ -51,24 +45,20 @@ pub struct Entry {
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct OldPassword {
     pub password: Zeroizing<String>,
-    /// When it was replaced, in Unix seconds.
     pub until: i64,
 }
 
 impl Entry {
-    /// Never earlier than the truth: the last edit is the latest the password can have changed.
     pub fn password_since(&self) -> i64 {
         self.password_set.unwrap_or(self.updated)
     }
 
-    /// Days until the trash drops this entry; zero when it is due, none when it is not there.
     pub fn days_left(&self, now: i64) -> Option<i64> {
         let left = self.deleted? + TRASH_DAYS * DAY - now;
         // A clock set back must not promise more than the rule.
         Some((left.max(0) as u64).div_ceil(DAY as u64).min(TRASH_DAYS as u64) as i64)
     }
 
-    /// The history after this entry's password gives way to `new`.
     pub fn history_after(&self, new: &Content, now: i64) -> Vec<OldPassword> {
         let mut history = self.history.clone();
         if let Some(old) = self.content.password()
@@ -89,7 +79,6 @@ pub enum Content {
         site: String,
         password: Zeroizing<String>,
         notes: Zeroizing<String>,
-        /// The key of its one-time codes, as the user gave it. Empty when there is none.
         #[serde(default, skip_serializing_if = "is_blank")]
         totp: Zeroizing<String>,
     },

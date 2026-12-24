@@ -15,7 +15,6 @@ pub enum Problem {
     Old,
 }
 
-/// Slow part of the check, cached per entry: strength does not depend on the other entries.
 pub type Strength = HashMap<Id, Grade>;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -47,7 +46,6 @@ pub fn strength(items: &[(Id, Item)]) -> Strength {
     })
 }
 
-/// `now` in Unix seconds dates the passwords; without it their age is ignored.
 pub fn problems(items: &[(Id, Item)], strength: &Strength, now: Option<i64>) -> HashMap<Id, Problem> {
     let mut uses: HashMap<&str, usize> = HashMap::new();
     for (_, item) in items {

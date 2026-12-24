@@ -7,19 +7,16 @@ use crate::ui::theme;
 pub const TYPED: Spring = Spring::new(0.276, 0.34);
 const REFUSED: Spring = Spring::new(0.363, 0.48);
 
-/// Stable per-column variation, so pins keep their height between frames.
 fn chance(k: usize, seed: f32) -> f32 {
     let s = ((k + 1) as f32 * 127.1 + seed * 311.7).sin() * 43_758.547;
     s - s.floor()
 }
 
-/// Fills a path with its corners rounded; the outline grows by `round`.
 fn soft(shape: Shape, path: &Path, round: f32, color: Color) -> Shape {
     let style = StrokeStyle::new().with_join(LineJoin::Round);
     shape.fill_path(path, color).stroke_path_styled(path, round * 2.0, &style, color)
 }
 
-/// A spring drawn as one wavy line, whose last turn always ends at the bottom centre.
 fn wave(shape: Shape, [x, y, width, height]: [f32; 4], turns: f32, stroke: f32) -> Shape {
     let steps = (turns * 16.0).ceil() as usize;
     let reach = (width - stroke) / 2.0;
@@ -31,7 +28,6 @@ fn wave(shape: Shape, [x, y, width, height]: [f32; 4], turns: f32, stroke: f32) 
     shape.stroke_path(&path, stroke, LineCap::Round, theme::spring_line())
 }
 
-/// Appends a round-bottomed notch to the top edge of a key.
 fn notch(edge: &mut Vec<[f32; 2]>, center: f32, top: f32, reach: f32, depth: f32) {
     let curve = depth.min(reach);
     edge.push([center - reach, top]);
@@ -49,7 +45,6 @@ pub enum PinState {
     Open,
 }
 
-/// The lock above the login form: one pin rises per typed character.
 pub fn typing_pins(width: f32, height: f32, typed: usize, state: PinState) -> El {
     const COLUMNS: usize = 24;
     let line = (height * 0.56).round();
@@ -63,7 +58,6 @@ pub fn typing_pins(width: f32, height: f32, typed: usize, state: PinState) -> El
         .a11y_hidden()
         .child(el().key("body").absolute(0.0, 0.0).size(width, line).fill(theme::surface_secret()))
         .child(el().key("barrel").absolute(0.0, line).size(width, depth).fill(theme::surface_identity()));
-    // The turning half: once the pins sit on the line, it runs half a step aside.
     let turned = if state == PinState::Open { pitch / 2.0 } else { 0.0 };
     let mut cylinder = el()
         .key("cylinder")
@@ -97,7 +91,6 @@ pub fn typing_pins(width: f32, height: f32, typed: usize, state: PinState) -> El
                     .fill(theme::pin_track()),
             )
             .child(
-                // Hangs from the driver and runs past the top, so it never lets go while moving.
                 canvas(wave(Shape::new(), [0.0, 0.0, pin * 0.76, line], 5.0 * line / spring, 4.0))
                     .key(format!("spring-{k}"))
                     .absolute(x + pin * 0.12, base - driver - line)
@@ -142,7 +135,6 @@ pub fn typing_pins(width: f32, height: f32, typed: usize, state: PinState) -> El
     all.child(cylinder).children(aim)
 }
 
-/// The round face of the lock behind the vault list.
 pub fn lock_face(size: f32) -> El {
     let c = size / 2.0;
     let disc = |y: f32, radius: f32| Path::arc([c, y], radius, 0.0, TAU).close();
@@ -165,14 +157,12 @@ pub struct Pin {
     pub misaligned: bool,
 }
 
-/// The vault seen from the side: one pin per entry, resting on a key.
 pub fn lock_row(width: f32, height: f32, pins: &[Pin]) -> El {
     const MARGIN: f32 = 24.0;
     const TOP: f32 = 130.0;
     let line = (height * 0.56).round();
     let depth = height - line;
     let blade = (depth * 0.345).min(width * 0.092);
-    // The head must fit both the space right of the blade and the space below the cut line.
     let radius = (blade * 1.5).min((depth * 0.7 - blade * 0.5) - 6.0);
     let bow = radius * 2.0;
     let key_top = line + depth * 0.3;
@@ -208,7 +198,6 @@ pub fn lock_row(width: f32, height: f32, pins: &[Pin]) -> El {
             .rounded_rect_corners([x, base, pin, tip - base], [0.0, 0.0, round, round], one.color);
     }
 
-    // The outline grows by this much when its corners are rounded.
     let round = blade * 0.08;
     let (top, bottom) = (key_top + round, key_top + blade - round);
     let mut edge = vec![[MARGIN, top + blade * 0.4], [start - (pitch * 0.1).min(blade * 0.2), top]];
@@ -232,17 +221,14 @@ pub fn lock_row(width: f32, height: f32, pins: &[Pin]) -> El {
 
 const KEY_START: f32 = 24.0;
 
-/// Width of one tooth of a key with this many characters.
 pub fn key_cell(width: f32, length: usize) -> f32 {
     ((width - KEY_START * 2.0) / length.max(1) as f32).min(32.0)
 }
 
-/// Where the last tooth ends.
 pub fn key_tip(width: f32, length: usize) -> f32 {
     KEY_START + length as f32 * key_cell(width, length)
 }
 
-/// A key blade whose teeth follow the characters of a password.
 pub fn cut_key(width: f32, height: f32, password: &str) -> El {
     let chars: Vec<char> = password.chars().collect();
     let (cell, start) = (key_cell(width, chars.len()), KEY_START);
@@ -251,7 +237,6 @@ pub fn cut_key(width: f32, height: f32, password: &str) -> El {
     let mut edge = vec![[-ROUND, top], [start, top]];
     for (k, c) in chars.iter().enumerate() {
         let x = start + k as f32 * cell;
-        // The cut only hints at the character: many characters share a depth.
         let depth = (1 + *c as u32 % 6) as f32 / 6.0 * height * 0.42;
         notch(&mut edge, x + cell / 2.0, top, cell * 0.42, depth);
     }

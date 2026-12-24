@@ -66,7 +66,6 @@ impl State {
         self.save_settings();
     }
 
-    /// Picking a folder never turns the automatic backup on by itself.
     pub fn choose_backup_folder(&mut self, turn_on: bool, tx: &mut Tx) {
         let options = FileDialogOptions {
             title: "Onde guardar os backups".into(),
@@ -112,7 +111,6 @@ impl State {
         );
     }
 
-    /// The session a finished job belongs to, unless it was locked meanwhile.
     pub fn same_session(&mut self, vault: &Weak<Mutex<Vault>>) -> Option<&mut Session> {
         self.session.as_mut().filter(|session| Arc::as_ptr(&session.vault) == vault.as_ptr())
     }
@@ -204,7 +202,6 @@ impl State {
         due
     }
 
-    /// True when a backup started; the vault's key lives until it ends.
     pub fn back_up_on_close(&mut self) -> bool {
         let (true, Some(folder)) = (self.automatic_backup(), self.backup_folder()) else { return false };
         let Some(session) = &self.session else { return false };
@@ -226,7 +223,6 @@ impl State {
         true
     }
 
-    /// Whether the app may quit now. Asking a second time always quits.
     pub fn request_quit(&mut self, tx: &mut Tx) -> bool {
         if self.quitting {
             return true;

@@ -43,7 +43,6 @@ pub struct State {
     pub settings: Settings,
     pub settings_path: Option<PathBuf>,
     pub screen: Screen,
-    /// The vault being opened, or the open one.
     pub path: PathBuf,
     pub session: Option<Session>,
     pub form: Form,
@@ -55,7 +54,6 @@ pub struct State {
     /// Grows with each screen shown, so a late answer knows it is no longer wanted.
     pub visit: u64,
     pub login_failed: bool,
-    /// Whether the vault on the login screen asks for a key file.
     pub needs_key_file: bool,
     pub failures: u32,
     pub retry_at: Timestamp,
@@ -65,13 +63,10 @@ pub struct State {
     pub jobs: Jobs,
     /// Zoom of the last frame: Rune reports the window size already divided by it.
     pub zoom: Cell<f32>,
-    /// Whether the last frame asked for reduced motion.
     pub still: Cell<bool>,
-    /// An unlocked vault waiting for the lock to finish turning.
     pub opening: Option<(Session, Instant)>,
 }
 
-/// Inputs shared by the screens and dialogs outside the entry editor.
 pub struct Form {
     pub name: TextEdit,
     pub password: TextEdit,
@@ -86,7 +81,6 @@ pub struct Session {
     pub vault: Arc<Mutex<Vault>>,
     pub items: Vec<(Id, Item)>,
     strength: Strength,
-    /// Filled by `rate`.
     pub problems: HashMap<Id, Problem>,
     warn_old: bool,
     pub open: Option<Id>,
@@ -94,7 +88,6 @@ pub struct Session {
     pub shown_at: Timestamp,
     pub hovered_line: Option<usize>,
     pub collapsed: HashSet<Option<Id>>,
-    /// A folder just opened: its rows are drawn flat once, then grow.
     pub stretched: Option<Option<Id>>,
     pub drawn_flat: Cell<bool>,
     pub selected: Option<HashSet<Id>>,
@@ -104,11 +97,9 @@ pub struct Session {
     pub previous: Vec<(Zeroizing<String>, Timestamp)>,
     pub backups: Option<Vec<Backup>>,
     pub backing_up: bool,
-    /// Counts backups, so each one draws a fresh pin.
     pub backup_run: usize,
     pub backup_shown: usize,
     pub backup_cells: Arc<AtomicUsize>,
-    /// The key tip is being dragged and already changed the password once.
     pub trimming: bool,
     pub changed: bool,
     pub has_key_file: bool,
@@ -249,7 +240,6 @@ impl State {
         }
     }
 
-    /// Writes to disk first; memory only changes when the vault accepted it.
     pub fn apply(&mut self, save: Vec<(Id, Item)>, delete: &[Id]) -> bool {
         let Some(session) = &mut self.session else { return false };
         match session.apply(save, delete) {
@@ -303,7 +293,6 @@ impl State {
         }
     }
 
-    /// Cuts the key at `length`; the whole drag leaves a single password in the history.
     pub fn trim(&mut self, length: usize) {
         let Some(session) = &mut self.session else { return };
         let length = length.clamp(generator::MIN_LENGTH, generator::MAX_LENGTH);
@@ -329,7 +318,6 @@ impl State {
 }
 
 impl Session {
-    /// Slow: reads and rates every item. Call off the UI thread.
     pub fn load(vault: Vault, options: Options) -> Result<Self, Error> {
         let items = vault.items()?;
         let strength = health::strength(&items);
@@ -396,7 +384,6 @@ impl Session {
         self.problems = health::problems(&self.items, &self.strength, now);
     }
 
-    /// The generated password being replaced joins the previous ones.
     fn keep_generated(&mut self, new: Zeroizing<String>) {
         let old = std::mem::replace(&mut self.generated, new);
         if !old.is_empty() {
@@ -410,7 +397,6 @@ impl Session {
         self.shown = false;
     }
 
-    /// True when the folder just opened may start growing.
     pub fn stretch(&mut self, tx: &mut Tx) -> bool {
         if self.stretched.is_none() {
             return false;
@@ -424,7 +410,6 @@ impl Session {
         true
     }
 
-    /// The folder an entry shows under; an unknown one counts as none.
     pub fn shelf(&self, entry: &Entry) -> Option<Id> {
         entry.folder.filter(|folder| self.items.iter().any(|(id, item)| id == folder && matches!(item, Item::Folder { .. })))
     }
@@ -450,7 +435,6 @@ impl Session {
         })
     }
 
-    /// Entries in use: the ones in the trash are left out.
     pub fn entries(&self) -> impl Iterator<Item = (&Id, &Entry)> {
         self.items.iter().filter_map(|(id, item)| match item {
             Item::Entry(entry) if entry.deleted.is_none() => Some((id, entry)),
@@ -458,7 +442,6 @@ impl Session {
         })
     }
 
-    /// Most recently deleted first.
     pub fn trash(&self) -> Vec<(Id, &Entry)> {
         let mut all: Vec<_> = self
             .items
@@ -483,7 +466,6 @@ impl Session {
         self.entries().filter(|(_, entry)| kind.is_none_or(|kind| entry.content.kind() == kind)).count()
     }
 
-    /// Changes that move `ids` into `folder`, or out of any folder.
     pub fn moved(&self, ids: &HashSet<Id>, folder: Option<Id>) -> Vec<(Id, Item)> {
         self.entries()
             .filter(|(id, entry)| ids.contains(*id) && entry.folder != folder)
@@ -497,7 +479,6 @@ pub fn fresh_id() -> Result<Id, crypto::Error> {
 }
 
 impl State {
-    /// Return in a single-line field.
     pub fn submit(&mut self, tx: &mut Tx) {
         if self.dialog.is_some() {
             return self.confirm(tx);
@@ -516,7 +497,6 @@ impl State {
         }
     }
 
-    /// Changes how new passwords are made, here and in the generator.
     pub fn set_defaults(&mut self, change: impl FnOnce(&mut Options)) {
         let mut options = self.default_options();
         change(&mut options);
@@ -527,7 +507,6 @@ impl State {
         self.settings.password_words = options.words;
         if let Some(session) = &mut self.session {
             session.options = options;
-            // The generator page then opens with a password of the new kind.
             session.keep_generated(Zeroizing::default());
         }
         self.save_settings();

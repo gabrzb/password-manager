@@ -4,7 +4,6 @@ use rune::{Align, Curve, Easing, El, Shape, Transition, canvas, col, el, text};
 use crate::ui::theme;
 
 const PER_LINE: usize = 16;
-/// Seconds the cover takes to run off the secret.
 const RUN: f32 = 0.24;
 
 struct Size {
@@ -14,7 +13,6 @@ struct Size {
     font: TextStyle,
 }
 
-/// Up to two lines of large characters; longer secrets use a small type.
 fn size(length: usize) -> Size {
     if length <= PER_LINE * 2 {
         Size { cell: 36.0, height: 96.0, per_line: PER_LINE, font: theme::DISPLAY }
@@ -57,7 +55,6 @@ pub fn open_secret(secret: &str) -> El {
     large_secret(chars.len(), Some(&chars))
 }
 
-/// Both states share their elements, so the dark cover runs off the characters when they show.
 fn large_secret(length: usize, secret: Option<&[char]>) -> El {
     let size = size(length);
     let mut all = col().key("secret-pin").gap(4.0);
@@ -100,7 +97,6 @@ fn large_secret(length: usize, secret: Option<&[char]>) -> El {
     all
 }
 
-/// A dark pin that advances over a pale one, `filled` cells out of `cells`.
 pub fn filling_secret(run: usize, filled: usize, cells: usize) -> El {
     let Size { cell, height, .. } = size(cells);
     let (width, round) = (cells as f32 * cell + height * 0.2, height / 2.0);

@@ -5,7 +5,6 @@ use rune::Color;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Palette {
-    /// Dark names beside light secrets.
     Contrast,
     Light,
     Dark,
@@ -15,7 +14,6 @@ thread_local! {
     static PALETTE: Cell<Palette> = const { Cell::new(Palette::Contrast) };
 }
 
-/// Every colour asked for on this thread from now on comes from `palette`.
 pub fn paint_with(palette: Palette) {
     PALETTE.set(palette);
 }

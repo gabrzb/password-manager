@@ -12,7 +12,6 @@ use super::vault::retention::Keep;
 pub enum Order {
     #[default]
     Name,
-    /// Most recently changed first.
     Recent,
 }
 
@@ -29,7 +28,6 @@ pub enum Page {
     Preferences,
 }
 
-/// The page shown when a vault opens.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum Start {
     #[default]
@@ -44,7 +42,6 @@ pub enum Theme {
     Contrast,
     Light,
     Dark,
-    /// Light or dark, as the desktop is.
     System,
 }
 
@@ -52,7 +49,6 @@ pub enum Theme {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Most recent first.
     pub vaults: Vec<KnownVault>,
     pub lock_after_minutes: Option<u32>,
     pub lock_on_minimize: bool,
@@ -61,7 +57,6 @@ pub struct Settings {
     pub warn_old_passwords: bool,
     pub order: Order,
     pub start: Start,
-    /// Where the last session ended, kept only for `Start::LastPage`.
     pub last_page: Page,
     pub theme: Theme,
     pub text_size: u32,
@@ -81,10 +76,8 @@ pub struct KnownVault {
     pub backup_folder: Option<PathBuf>,
     /// Off until the user turns it on.
     pub automatic_backup: bool,
-    /// Local time, 0 to 23.
     pub backup_hour: i8,
     pub backup_keep: Keep,
-    /// Where the key file was last found. Its path is not a secret; its content is.
     pub key_file: Option<PathBuf>,
 }
 
@@ -153,7 +146,6 @@ impl Settings {
         partial.finish()
     }
 
-    /// Moves the vault to the front of the recent list, keeping its backup choices.
     pub fn remember(&mut self, path: &Path) -> &mut KnownVault {
         let known = match self.vaults.iter().position(|vault| vault.path == path) {
             Some(index) => self.vaults.remove(index),

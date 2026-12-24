@@ -13,7 +13,6 @@ use crate::core::keyfile;
 use crate::core::vault::{Error, Vault};
 
 impl State {
-    /// The file chosen on this screen, or the one that opened the vault last time.
     pub fn key_file(&self) -> Option<PathBuf> {
         self.form.key_file.clone().or_else(|| self.known().key_file)
     }
@@ -88,7 +87,6 @@ impl State {
                     state.settings.remember(&path).key_file = file;
                     state.save_settings();
                 }
-                // The vault may have been locked meanwhile; its login screen must ask for the right things.
                 let Some(session) = state.same_session(&owner) else {
                     state.refresh_login();
                     return;

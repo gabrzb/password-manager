@@ -23,7 +23,6 @@ const FOLDER_ROW: f32 = 44.0;
 const HEADER: f32 = 32.0;
 const SQUEEZED: usize = 12;
 const STRETCH: Spring = Spring::new(0.307, 0.12);
-/// Rows further down enter together with this one, so a long list is never waited for.
 const LAST_STAGGERED: usize = 15;
 
 #[derive(Clone)]
@@ -31,7 +30,6 @@ struct Dragged(Id);
 
 enum Row {
     Folder { id: Option<Id>, name: String, count: usize },
-    /// `order` counts from the top of the folder, or of the list.
     Entry { id: Id, order: usize, in_folder: bool },
     Squeezed { id: Option<Id>, entries: Vec<bool> },
     Gap(usize),
@@ -45,7 +43,6 @@ pub fn pin_color(kind: Kind) -> Color {
     }
 }
 
-/// The colour of a kind when it draws a thin icon instead of filling a pin.
 pub fn mark_color(kind: Kind) -> Color {
     match kind {
         Kind::Password => theme::mark_password(),
@@ -209,7 +206,6 @@ fn by_folder(session: &Session, kind: Kind, entries: &[(&Id, &Entry)]) -> Vec<Ro
     folders.push((None, "Sem pasta".into()));
     let mut rows = Vec::new();
     for (index, (id, name)) in folders.into_iter().enumerate() {
-        // An entry whose folder is missing must still show up somewhere.
         let inside: Vec<Id> = entries
             .iter()
             .filter(|(_, entry)| entry.folder.filter(|folder| known.contains(folder)) == id)
@@ -269,7 +265,6 @@ fn folder_key(id: Option<Id>) -> String {
 
 fn folder(session: &Session, id: Option<Id>, name: &str, count: usize) -> El {
     let closed = session.collapsed.contains(&id);
-    // The header is always drawn, even over an empty folder.
     if session.stretched == Some(id) {
         session.drawn_flat.set(true);
     }
@@ -328,7 +323,6 @@ fn folder(session: &Session, id: Option<Id>, name: &str, count: usize) -> El {
     takes_entries(split(col().w(theme::NAME_WIDTH).child(name_row), el()).h(HEADER), id)
 }
 
-/// Dropping an entry on any part of a folder moves it there.
 fn takes_entries(row: El, folder: Option<Id>) -> El {
     row.on_payload_drop_as::<State, Dragged>(move |s, dragged, _, tx| {
         tx.animated();
@@ -337,7 +331,6 @@ fn takes_entries(row: El, folder: Option<Id>) -> El {
     })
 }
 
-/// A closed folder: its pins pressed together inside the spring.
 fn squeezed(entries: &[bool]) -> El {
     let shown = entries.len().min(SQUEEZED);
     let height = (shown as f32 * 5.0).max(5.0);
@@ -432,7 +425,6 @@ fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, order: usi
         holder = holder.pr(8.0);
     }
     if !state.still.get() {
-        // Typing a search also changes the rows, and those must not slide around.
         let arriving = state.search.content_revision() == line().content_revision();
         let slide = Curve::tween(0.24, Easing::EASE_OUT);
         holder = holder

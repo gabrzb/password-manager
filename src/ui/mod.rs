@@ -27,7 +27,6 @@ use theme::{BODY, Palette};
 
 use crate::core::settings::Theme;
 
-/// The system kills apps that hold a shutdown for much longer.
 const SHUTDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
 const MIN_SIZE: (f32, f32) = (1100.0, 660.0);
 
@@ -111,7 +110,6 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         (Theme::Dark, _) | (Theme::System, true) => Palette::Dark,
         (Theme::Light, _) | (Theme::System, false) => Palette::Light,
     });
-    // Larger text never shrinks the page below the size its layout needs.
     let (width, height) = cx.window_size();
     let room = state.zoom.get() * (width / MIN_SIZE.0).min(height / MIN_SIZE.1);
     state.zoom.set((state.settings.text_size as f32 / 14.0).min(room.max(1.0)));
@@ -166,9 +164,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
     root
 }
 
-/// The new screen stands whole underneath while the old one, drawn above it, fades away.
 fn dissolve(key: &str, content: El) -> El {
-    // An instant entrance would let every part inside fade in by itself.
     let enter = Curve::tween(0.001, Easing::LINEAR);
     col()
         .key(key)

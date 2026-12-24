@@ -10,7 +10,6 @@ use crate::ui::format;
 
 const READING: rune::tok::TextStyle = rune::tok::TextStyle::new(16.0, 400.0);
 
-/// Each line stays under a dark strip until the pointer rests on it or the whole note is shown.
 pub fn open(session: &Session, id: Id, entry: &Entry, note: &str, cx: &mut Cx<State>) -> El {
     let shown = session.shown;
     let mut lines = col().key("note").px(24.0).gap(4.0);
@@ -53,7 +52,6 @@ pub fn open(session: &Session, id: Id, entry: &Entry, note: &str, cx: &mut Cx<St
     )
 }
 
-/// Same shape as the line, so nothing moves on reveal, without its characters.
 fn cover(line: &str) -> String {
     line.chars().map(|c| if c.is_whitespace() { ' ' } else { 'n' }).collect()
 }

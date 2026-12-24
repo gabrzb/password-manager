@@ -4,7 +4,6 @@ use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan, ZonedDateTime};
 use serde::{Deserialize, Serialize};
 
-/// How far back the automatic routine keeps copies.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum Keep {
     Week,
@@ -14,7 +13,6 @@ pub enum Keep {
     Forever,
 }
 
-/// Keeps everything from the last 48 hours, then the newest of each recent day, week and month.
 pub fn expired(backups: &[Timestamp], now: Timestamp, zone: &TimeZone, keep: Keep) -> Vec<Timestamp> {
     let (most_days, most_weeks, most_months) = match keep {
         Keep::Week => (7, 0, 0),
@@ -36,7 +34,6 @@ pub fn expired(backups: &[Timestamp], now: Timestamp, zone: &TimeZone, keep: Kee
     newest_first
 }
 
-/// True when no backup was made since the clock last struck `hour`.
 pub fn is_due(last: Option<Timestamp>, now: &ZonedDateTime, hour: i8) -> Result<bool, jiff::Error> {
     let today = now.date().at(hour.clamp(0, 23), 0, 0, 0).to_zoned_datetime(now.time_zone().clone())?;
     let slot = if *now < today { today.checked_sub(1.day())? } else { today };

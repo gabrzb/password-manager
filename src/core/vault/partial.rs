@@ -2,7 +2,6 @@ use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Creates a file only its owner can read. Fails if it already exists.
 /// shortcut: on Windows the folder decides who can read it, set an ACL if vaults go in shared folders.
 pub fn create_private(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
@@ -12,7 +11,6 @@ pub fn create_private(path: &Path) -> io::Result<File> {
     options.open(path)
 }
 
-/// Makes a new file name survive a power cut. Windows cannot open a folder to sync it.
 pub fn sync_folder_of(path: &Path) -> io::Result<()> {
     if cfg!(windows) {
         return Ok(());
@@ -21,7 +19,6 @@ pub fn sync_folder_of(path: &Path) -> io::Result<()> {
     File::open(folder)?.sync_all()
 }
 
-/// A file being written next to its target, deleted on drop unless `finish` runs.
 pub struct PartialFile {
     path: PathBuf,
     target: PathBuf,
@@ -50,7 +47,6 @@ impl PartialFile {
         &self.path
     }
 
-    /// Replaces the target atomically.
     pub fn finish(self) -> io::Result<()> {
         // Windows only syncs a file opened for writing.
         OpenOptions::new().write(true).open(&self.path)?.sync_all()?;
