@@ -44,7 +44,7 @@ pub fn view(state: &State, session: &Session, cx: &mut Cx<State>) -> El {
     let lock = col()
         .key("lock")
         .h(top)
-        .child(lock_row(width, top, &pins).absolute(0.0, 0.0))
+        .child(lock_row(width, top, &pins, state.unlocking.arriving()).absolute(0.0, 0.0))
         .child(
             row()
                 .h(72.0)

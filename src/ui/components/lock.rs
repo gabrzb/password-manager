@@ -1,13 +1,12 @@
 use std::f32::consts::{PI, TAU};
 
-use rune::{AnimExt, Color, Curve, Easing, El, LineCap, LineJoin, Path, Shape, Spring, StrokeStyle, canvas, el};
+use rune::{Color, Curve, Easing, El, LineCap, LineJoin, Path, Shape, Spring, StrokeStyle, canvas, el};
 
 use crate::ui::theme;
 
 pub const TYPED: Spring = Spring::new(0.276, 0.34);
-const REFUSED: Spring = Spring::new(0.363, 0.48);
 
-fn chance(k: usize, seed: f32) -> f32 {
+pub(super) fn chance(k: usize, seed: f32) -> f32 {
     let s = ((k + 1) as f32 * 127.1 + seed * 311.7).sin() * 43_758.547;
     s - s.floor()
 }
@@ -17,7 +16,7 @@ fn soft(shape: Shape, path: &Path, round: f32, color: Color) -> Shape {
     shape.fill_path(path, color).stroke_path_styled(path, round * 2.0, &style, color)
 }
 
-fn wave(shape: Shape, [x, y, width, height]: [f32; 4], turns: f32, stroke: f32) -> Shape {
+pub(super) fn wave(shape: Shape, [x, y, width, height]: [f32; 4], turns: f32, stroke: f32, color: Color) -> Shape {
     let steps = (turns * 16.0).ceil() as usize;
     let reach = (width - stroke) / 2.0;
     let mut path = Path::new().move_to([x + width / 2.0, y + height]);
@@ -25,7 +24,7 @@ fn wave(shape: Shape, [x, y, width, height]: [f32; 4], turns: f32, stroke: f32) 
         let t = q as f32 / steps as f32;
         path = path.line_to([x + width / 2.0 + reach * (t * turns * TAU).sin(), y + height * (1.0 - t)]);
     }
-    shape.stroke_path(&path, stroke, LineCap::Round, theme::spring_line())
+    shape.stroke_path(&path, stroke, LineCap::Round, color)
 }
 
 fn notch(edge: &mut Vec<[f32; 2]>, center: f32, top: f32, reach: f32, depth: f32) {
@@ -36,103 +35,6 @@ fn notch(edge: &mut Vec<[f32; 2]>, center: f32, top: f32, reach: f32, depth: f32
         edge.push([center - reach * angle.cos(), top + depth - curve + curve * angle.sin()]);
     }
     edge.push([center + reach, top]);
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub enum PinState {
-    Typing,
-    Refused,
-    Open,
-}
-
-pub fn typing_pins(width: f32, height: f32, typed: usize, state: PinState) -> El {
-    const COLUMNS: usize = 24;
-    let line = (height * 0.56).round();
-    let depth = height - line;
-    let pitch = width / COLUMNS as f32;
-    let pin = pitch * 0.7;
-    let mut all = el()
-        .key("typing-pins")
-        .size(width, height)
-        .clip_soft(0.0)
-        .a11y_hidden()
-        .child(el().key("body").absolute(0.0, 0.0).size(width, line).fill(theme::surface_secret()))
-        .child(el().key("barrel").absolute(0.0, line).size(width, depth).fill(theme::surface_identity()));
-    let turned = if state == PinState::Open { pitch / 2.0 } else { 0.0 };
-    let mut cylinder = el()
-        .key("cylinder")
-        .absolute(0.0, 0.0)
-        .size(width, height)
-        .offset(turned, 0.0)
-        .offset_motion(Spring::new(0.16, 0.0).delay(0.16));
-    let mut aim = None;
-    for k in 0..COLUMNS {
-        let on = k < typed;
-        let x = k as f32 * pitch + (pitch - pin) / 2.0;
-        let long = depth * (0.24 + 0.3 * chance(k, 7.0));
-        let rise = match state {
-            PinState::Typing if on => (chance(k + 40, 7.0) - 0.45) * line * 0.24,
-            PinState::Refused => -depth * 0.12,
-            _ => 0.0,
-        };
-        let base = if on || state != PinState::Typing { line - rise } else { line + depth * 0.2 };
-        let driver = line * 0.2;
-        let (color, shown) = match state {
-            PinState::Refused => (theme::pin_misaligned(), on),
-            _ => (theme::pin_password(), on),
-        };
-        let motion = if state == PinState::Refused { REFUSED } else { TYPED };
-        let spring = (base - driver).max(1.0);
-        all = all
-            .child(
-                el().key(format!("track-{k}"))
-                    .absolute(x, 0.0)
-                    .size(pin, line)
-                    .fill(theme::pin_track()),
-            )
-            .child(
-                canvas(wave(Shape::new(), [0.0, 0.0, pin * 0.76, line], 5.0 * line / spring, 4.0))
-                    .key(format!("spring-{k}"))
-                    .absolute(x + pin * 0.12, base - driver - line)
-                    .size(pin * 0.76, line)
-                    .motion(motion),
-            )
-            .child(
-                el().key(format!("driver-{k}"))
-                    .absolute(x, base - driver)
-                    .size(pin, driver)
-                    .fill(theme::pin_secret_division())
-                    .motion(motion),
-            );
-        cylinder = cylinder
-            .child(
-                el().key(format!("hole-{k}"))
-                    .absolute(x, line)
-                    .size(pin, depth * 0.6)
-                    .corners([0.0, 0.0, pin / 2.0, pin / 2.0])
-                    .fill(theme::pin_hole()),
-            )
-            .child(
-                el().key(format!("pin-{k}"))
-                    .absolute(x, base)
-                    .size(pin, long)
-                    .corners([0.0, 0.0, pin / 2.0, pin / 2.0])
-                    .fill(color)
-                    .opacity(if shown { 1.0 } else { 0.0 })
-                    .motion(motion),
-            );
-        if state == PinState::Typing && k == typed {
-            aim = Some(
-                el().key("next-pin")
-                    .absolute(x - 4.0, -8.0)
-                    .size(pin + 8.0, line + depth * 0.6 + 14.0)
-                    .radius(pin / 2.0 + 4.0)
-                    .border(3.0, theme::focus())
-                    .motion(motion),
-            );
-        }
-    }
-    all.child(cylinder).children(aim)
 }
 
 pub fn lock_face(size: f32) -> El {
@@ -157,7 +59,15 @@ pub struct Pin {
     pub misaligned: bool,
 }
 
-pub fn lock_row(width: f32, height: f32, pins: &[Pin]) -> El {
+/// Height of a line that runs left to right, or None outside it.
+fn height_at(line: &[[f32; 2]], x: f32) -> Option<f32> {
+    let next = line.iter().position(|point| point[0] > x)?;
+    let ([x0, y0], [x1, y1]) = (*line.get(next.checked_sub(1)?)?, line[next]);
+    Some(y0 + (y1 - y0) * (x - x0) / (x1 - x0))
+}
+
+/// `away` pulls the key out to the right, from 0 in place to 1 out of sight.
+pub fn lock_row(width: f32, height: f32, pins: &[Pin], away: f32) -> El {
     const MARGIN: f32 = 24.0;
     const TOP: f32 = 130.0;
     let line = (height * 0.56).round();
@@ -177,27 +87,6 @@ pub fn lock_row(width: f32, height: f32, pins: &[Pin]) -> El {
         cuts.push(if one.misaligned { blade * 0.02 } else { level as f32 / 6.0 * blade * 0.5 });
     }
 
-    let mut back = Shape::new()
-        .rect([0.0, 0.0, width, line], theme::surface_secret())
-        .rect([0.0, line, width, depth], theme::surface_identity());
-    let mut front = Shape::new();
-    for (k, one) in pins.iter().enumerate() {
-        let x = start + k as f32 * pitch + (pitch - pin) / 2.0;
-        let lift = if one.misaligned { (line - TOP) * 0.24 } else { 0.0 };
-        let (base, tip) = (line - lift, key_top + cuts[k]);
-        let driver = (line * 0.18).max(18.0);
-        back = back.rounded_rect_corners(
-            [x, TOP, pin, line - TOP],
-            [pin / 2.0, pin / 2.0, 0.0, 0.0],
-            theme::pin_track(),
-        );
-        let height = base - driver - TOP;
-        let round = (pin / 2.0).min((tip - base) / 2.0);
-        front = wave(front, [x + pin * 0.12, TOP, pin * 0.76, height], 4.0, (pin * 0.12).clamp(1.0, 3.0))
-            .rect([x, base - driver, pin, driver], theme::pin_secret_division())
-            .rounded_rect_corners([x, base, pin, tip - base], [0.0, 0.0, round, round], one.color);
-    }
-
     let round = blade * 0.08;
     let (top, bottom) = (key_top + round, key_top + blade - round);
     let mut edge = vec![[MARGIN, top + blade * 0.4], [start - (pitch * 0.1).min(blade * 0.2), top]];
@@ -205,8 +94,41 @@ pub fn lock_row(width: f32, height: f32, pins: &[Pin]) -> El {
         let center = start + (k as f32 + 0.5) * pitch;
         notch(&mut edge, center, top, pin / 2.0 + round + pitch * 0.06, *cut);
     }
+    let out = away * (width - MARGIN);
+    let hanging = key_top + blade * 0.62;
+
+    let mut back = Shape::new()
+        .rect([0.0, 0.0, width, line], theme::surface_secret())
+        .rect([0.0, line, width, depth], theme::surface_identity());
+    let mut front = Shape::new();
+    for (k, one) in pins.iter().enumerate() {
+        let x = start + k as f32 * pitch + (pitch - pin) / 2.0;
+        let lift = if one.misaligned { (line - TOP) * 0.24 } else { 0.0 };
+        let moved = if away > 0.0 {
+            let tip = height_at(&edge, x + pin / 2.0 - out).map_or(hanging, |y| (y - round).min(hanging));
+            tip - key_top - cuts[k]
+        } else {
+            0.0
+        };
+        let (base, tip) = (line - lift + moved, key_top + cuts[k] + moved);
+        let driver = (line * 0.18).max(18.0);
+        back = back.rounded_rect_corners(
+            [x, TOP, pin, line - TOP],
+            [pin / 2.0, pin / 2.0, 0.0, 0.0],
+            theme::pin_track(),
+        );
+        let height = base - driver - TOP;
+        let curve = (pin / 2.0).min((tip - base) / 2.0);
+        front = wave(front, [x + pin * 0.12, TOP, pin * 0.76, height], 4.0, (pin * 0.12).clamp(1.0, 3.0), theme::spring_line())
+            .rect([x, base - driver, pin, driver], theme::pin_secret_division())
+            .rounded_rect_corners([x, base, pin, tip - base], [0.0, 0.0, curve, curve], one.color);
+    }
+
     edge.extend([[end + radius, top], [end + radius, bottom], [start, bottom]]);
-    let center = [end + radius, key_top + blade * 0.5];
+    for point in &mut edge {
+        point[0] += out;
+    }
+    let center = [end + radius + out, key_top + blade * 0.5];
     let disc = |x: f32, radius: f32| Path::arc([x, center[1]], radius, 0.0, TAU).close();
     front = soft(front, &Path::new().polygon(edge), round, theme::metal())
         .fill_path(&disc(center[0], radius), theme::metal())

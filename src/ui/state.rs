@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use jiff::Timestamp;
 use rune::{TextEdit, Tx};
@@ -12,6 +12,7 @@ use zeroize::Zeroizing;
 use super::dialog::Dialog;
 use super::editor::Editor;
 use super::jobs::Jobs;
+use super::unlocking::Unlocking;
 use crate::core::crypto;
 use crate::core::generator::{self, Options};
 use crate::core::health::{self, Problem, Strength};
@@ -64,7 +65,8 @@ pub struct State {
     /// Zoom of the last frame: Rune reports the window size already divided by it.
     pub zoom: Cell<f32>,
     pub still: Cell<bool>,
-    pub opening: Option<(Session, Instant)>,
+    pub opening: Option<Session>,
+    pub unlocking: Unlocking,
 }
 
 pub struct Form {
@@ -153,6 +155,7 @@ impl Default for State {
             zoom: Cell::new(1.0),
             still: Cell::new(false),
             opening: None,
+            unlocking: Unlocking::default(),
         }
     }
 }
@@ -186,6 +189,7 @@ impl State {
         self.busy = false;
         self.visit += 1;
         self.opening = None;
+        self.unlocking = Unlocking::default();
         self.screen = screen;
         self.form = Form::default();
         self.dialog = None;
