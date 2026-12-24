@@ -2,8 +2,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use rune::{
-    Color, Curve, Cx, Easing, El, GrowthSpec, Icon, ScrollSpec, Shape, Spring, Transition, Tx, canvas, col, el,
-    icon, row, text,
+    Color, Curve, Cx, Easing, El, GrowthSpec, Icon, ScrollSpec, Spring, Transition, Tx, col, el, icon, row, text,
 };
 
 use super::{actions, backdrop, bar, empty, note, opened};
@@ -11,7 +10,8 @@ use crate::core::model::{Content, Entry, Id, Kind};
 use crate::core::settings::Order;
 use crate::core::totp::Totp;
 use crate::ui::components::{
-    Side, TYPED, Tone, button, closed_secret, coil, disabled, icon_button, open_secret, search_field, split,
+    Side, TYPED, Tone, button, closed_secret, disabled, icon_button, key_link, key_ring, open_secret,
+    search_field, split,
 };
 use crate::ui::dialog::Dialog;
 use crate::ui::state::{Session, State, line};
@@ -21,17 +21,22 @@ use crate::ui::{format, icons};
 const ROW: f32 = 48.0;
 const FOLDER_ROW: f32 = 44.0;
 const HEADER: f32 = 32.0;
-const SQUEEZED: usize = 12;
+const RING_LEFT: f32 = 24.0;
+const TAG_GAP: f32 = 28.0;
 const STRETCH: Spring = Spring::new(0.307, 0.12);
 const LAST_STAGGERED: usize = 15;
 
 #[derive(Clone)]
 struct Dragged(Id);
 
+#[derive(Clone, Copy)]
+struct Hung {
+    last: bool,
+}
+
 enum Row {
-    Folder { id: Option<Id>, name: String, count: usize },
-    Entry { id: Id, order: usize, in_folder: bool },
-    Squeezed { id: Option<Id>, entries: Vec<bool> },
+    Folder { id: Option<Id>, name: String, count: usize, warned: usize },
+    Entry { id: Id, order: usize, hung: Option<Hung> },
     Gap(usize),
 }
 
@@ -192,7 +197,7 @@ fn nothing_yet(state: &State, kind: Option<Kind>) -> El {
 }
 
 fn plain(entries: &[(&Id, &Entry)]) -> Vec<Row> {
-    entries.iter().enumerate().map(|(order, (id, _))| Row::Entry { id: **id, order, in_folder: false }).collect()
+    entries.iter().enumerate().map(|(order, (id, _))| Row::Entry { id: **id, order, hung: None }).collect()
 }
 
 fn by_folder(session: &Session, kind: Kind, entries: &[(&Id, &Entry)]) -> Vec<Row> {
@@ -211,12 +216,13 @@ fn by_folder(session: &Session, kind: Kind, entries: &[(&Id, &Entry)]) -> Vec<Ro
             .filter(|(_, entry)| entry.folder.filter(|folder| known.contains(folder)) == id)
             .map(|(id, _)| **id)
             .collect();
-        rows.push(Row::Folder { id, name, count: inside.len() });
-        if session.collapsed.contains(&id) {
-            let warned = inside.iter().map(|id| session.problems.contains_key(id)).collect();
-            rows.push(Row::Squeezed { id, entries: warned });
-        } else {
-            rows.extend(inside.into_iter().enumerate().map(|(order, id)| Row::Entry { id, order, in_folder: true }));
+        let count = inside.len();
+        let warned = inside.iter().filter(|id| session.problems.contains_key(*id)).count();
+        rows.push(Row::Folder { id, name, count, warned });
+        if !session.collapsed.contains(&id) {
+            rows.extend(inside.into_iter().enumerate().map(|(order, id)| {
+                Row::Entry { id, order, hung: Some(Hung { last: order + 1 == count }) }
+            }));
         }
         rows.push(Row::Gap(index));
     }
@@ -238,7 +244,6 @@ fn list(rows: Vec<Row>) -> El {
                 match &keys[i] {
                     Row::Folder { id, .. } => format!("folder-{}", folder_key(*id)),
                     Row::Entry { id, .. } => format!("entry-{}", format::hex(id)),
-                    Row::Squeezed { id, .. } => format!("squeezed-{}", folder_key(*id)),
                     Row::Gap(index) => format!("gap-{index}"),
                 }
                 .into()
@@ -246,12 +251,11 @@ fn list(rows: Vec<Row>) -> El {
             move |state: &State, i| {
                 let Some(session) = &state.session else { return el() };
                 match &rows[i] {
-                    Row::Folder { id, name, count } => folder(session, *id, name, *count),
-                    Row::Entry { id, order, in_folder } => match session.entry(id) {
-                        Some(entry) => entry_row(state, session, *id, entry, *order, *in_folder),
+                    Row::Folder { id, name, count, warned } => folder(session, *id, name, *count, *warned),
+                    Row::Entry { id, order, hung } => match session.entry(id) {
+                        Some(entry) => entry_row(state, session, *id, entry, *order, *hung),
                         None => el(),
                     },
-                    Row::Squeezed { entries, .. } => squeezed(entries),
                     Row::Gap(_) => el().h(12.0),
                 }
             },
@@ -263,7 +267,7 @@ fn folder_key(id: Option<Id>) -> String {
     id.map_or("none".into(), |id| format::hex(&id))
 }
 
-fn folder(session: &Session, id: Option<Id>, name: &str, count: usize) -> El {
+fn folder(session: &Session, id: Option<Id>, name: &str, count: usize, warned: usize) -> El {
     let closed = session.collapsed.contains(&id);
     if session.stretched == Some(id) {
         session.drawn_flat.set(true);
@@ -279,10 +283,15 @@ fn folder(session: &Session, id: Option<Id>, name: &str, count: usize) -> El {
         }
     };
     let muted = theme::text_on_identity_muted();
+    let warning = (closed && warned > 0).then(|| format::count(warned, "aviso", "avisos"));
+    let mut label = format!("{} {name}, {count}", if closed { "Abrir" } else { "Fechar" });
+    if let Some(warning) = &warning {
+        label = format!("{label}, {warning}");
+    }
     let header = row()
         .key("folder-toggle")
         .role("button")
-        .label(format!("{} {name}, {count}", if closed { "Abrir" } else { "Fechar" }))
+        .label(label)
         .expanded(!closed)
         .focusable(true)
         .grow(1.0)
@@ -296,9 +305,18 @@ fn folder(session: &Session, id: Option<Id>, name: &str, count: usize) -> El {
         .focus_ring(2.0, 0.0, theme::focus())
         .on_press(toggle)
         .child(text(name).font(TITLE).color(theme::text_on_identity()).truncate().a11y_hidden())
-        .child(text(count.to_string()).font(BODY).color(muted).grow(1.0).a11y_hidden())
+        .child(text(count.to_string()).font(BODY).color(muted).a11y_hidden())
+        .children(warning.map(|warning| text(warning).font(BODY).color(theme::pin_misaligned()).a11y_hidden()))
+        .child(el().grow(1.0))
         .child(text(if closed { "Abrir" } else { "Fechar" }).font(BODY).color(muted).a11y_hidden());
-    let mut name_row = row().h(HEADER).pl(24.0).pr(8.0).gap(8.0).center_y().child(coil(HEADER, 2)).child(header);
+    let mut name_row = row()
+        .h(HEADER)
+        .pl(RING_LEFT)
+        .pr(8.0)
+        .gap(8.0)
+        .center_y()
+        .child(key_ring(HEADER, !closed && count > 0))
+        .child(header);
     if let Some(id) = id
         && let Some(kind) = session.items.iter().find_map(|(known, item)| match item {
             crate::core::model::Item::Folder { kind, .. } if *known == id => Some(*kind),
@@ -331,24 +349,8 @@ fn takes_entries(row: El, folder: Option<Id>) -> El {
     })
 }
 
-fn squeezed(entries: &[bool]) -> El {
-    let shown = entries.len().min(SQUEEZED);
-    let height = (shown as f32 * 5.0).max(5.0);
-    let mut shape = Shape::new();
-    for (i, warned) in entries.iter().take(shown).enumerate() {
-        let y = i as f32 * 5.0;
-        let color = if *warned { theme::pin_misaligned() } else { theme::pin_setting() };
-        shape = shape.rect([40.0, y, theme::NAME_WIDTH - 40.0, 4.0], color).rect(
-            [theme::NAME_WIDTH, y, 256.0, 4.0],
-            theme::pin_secret(),
-        );
-    }
-    el().h(height + 4.0)
-        .child(canvas(shape).size(theme::NAME_WIDTH + 256.0, height).absolute(0.0, 0.0))
-        .child(coil(height + 4.0, (shown / 2).max(1)).absolute(24.0, 0.0))
-}
-
-fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, order: usize, in_folder: bool) -> El {
+fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, order: usize, hung: Option<Hung>) -> El {
+    let in_folder = hung.is_some();
     let kind = entry.content.kind();
     let problem = session.problems.get(&id);
     let is_open = session.open == Some(id);
@@ -420,7 +422,7 @@ fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, order: usi
         pin = pin.role("checkbox").checked(on);
     }
     let mut left = el().w(theme::NAME_WIDTH).h(height);
-    let mut holder = row().w_full().h_full().center_y().pl(if in_folder { 32.0 } else { 24.0 });
+    let mut holder = row().w_full().h_full().center_y().pl(if in_folder { RING_LEFT + TAG_GAP } else { 24.0 });
     if problem.is_some() {
         holder = holder.pr(8.0);
     }
@@ -437,8 +439,8 @@ fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, order: usi
         }
     }
     left = left.child(holder.child(pin));
-    if in_folder {
-        left = left.child(coil(height, 2).absolute(24.0, 0.0));
+    if let Some(Hung { last }) = hung {
+        left = left.child(key_link(height, TAG_GAP, last).absolute(RING_LEFT, 0.0));
     }
 
     let mut right = row().h(height).pr(24.0).gap(12.0).center_y();
