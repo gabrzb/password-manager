@@ -80,7 +80,6 @@ pub const HEADLINE: TextStyle = TextStyle::new(28.0, 400.0);
 pub const DISPLAY: TextStyle = TextStyle::new(48.0, 400.0);
 
 pub const CONTROL_HEIGHT: f32 = 40.0;
-pub const NAME_WIDTH: f32 = 380.0;
 pub const RADIUS_CONTROL: f32 = 10.0;
 pub const RADIUS_SURFACE: f32 = 14.0;
 pub const RADIUS_PIN: f32 = 20.0;

@@ -1,12 +1,12 @@
 use rune::{El, ScrollSpec, Tx, col, text};
 
-use super::{backdrop, gap, setting};
+use super::{gap, plain_area, setting};
 use crate::core::settings::{Order, Start, Theme};
 use crate::ui::components::{Side, Tone, button, name_side, segmented, split, stepper, switch};
 use crate::ui::dialog::Dialog;
 use crate::ui::state::State;
 use crate::ui::theme::{self, TITLE};
-use crate::ui::{format, icons};
+use crate::ui::{format, icons, layout};
 
 pub fn view(state: &State) -> El {
     let settings = &state.settings;
@@ -24,7 +24,9 @@ pub fn view(state: &State) -> El {
         .w_full()
         .h_full()
         .scroll(ScrollSpec::default())
-        .child(split(name_side().h(72.0).px(24.0).justify_center().child(title), rune::el()))
+        .children(
+            (!layout::compact()).then(|| split(name_side().h(72.0).px(24.0).justify_center().child(title), rune::el())),
+        )
         .child(setting(
             "Tema",
             segmented(
@@ -130,5 +132,5 @@ pub fn view(state: &State) -> El {
                     tx.focus_when_shown("dialog-name", false);
                 }),
         ));
-    col().h_full().child(backdrop(list))
+    col().h_full().child(plain_area(list))
 }

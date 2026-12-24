@@ -1,6 +1,7 @@
 use rune::Icon;
 
 pub static ARCHIVE: Icon = Icon::svg("archive", include_str!("../../assets/icons/archive.svg"));
+pub static ARROW_LEFT: Icon = Icon::svg("arrow-left", include_str!("../../assets/icons/arrow-left.svg"));
 pub static CHECK_CIRCLE: Icon = Icon::svg("check-circle", include_str!("../../assets/icons/check-circle.svg"));
 pub static CIRCLE: Icon = Icon::svg("circle", include_str!("../../assets/icons/circle.svg"));
 pub static CLOCK: Icon = Icon::svg("clock-counter-clockwise", include_str!("../../assets/icons/clock-counter-clockwise.svg"));
@@ -11,6 +12,7 @@ pub static EYE: Icon = Icon::svg("eye", include_str!("../../assets/icons/eye.svg
 pub static FOLDER_PLUS: Icon = Icon::svg("folder-plus", include_str!("../../assets/icons/folder-plus.svg"));
 pub static HOUSE: Icon = Icon::svg("house", include_str!("../../assets/icons/house.svg"));
 pub static KEY: Icon = Icon::svg("key", include_str!("../../assets/icons/key.svg"));
+pub static LIST: Icon = Icon::svg("list", include_str!("../../assets/icons/list.svg"));
 pub static LOCK_SIMPLE: Icon = Icon::svg("lock-simple", include_str!("../../assets/icons/lock-simple.svg"));
 pub static MAGNIFYING_GLASS: Icon = Icon::svg("magnifying-glass", include_str!("../../assets/icons/magnifying-glass.svg"));
 pub static MINUS: Icon = Icon::svg("minus", include_str!("../../assets/icons/minus.svg"));

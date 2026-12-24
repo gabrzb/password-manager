@@ -1,31 +1,39 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use rune::{
-    Color, Curve, Cx, Easing, El, GrowthSpec, Icon, ScrollSpec, Spring, Transition, Tx, col, el, icon, row, text,
-};
+use rune::{Color, Curve, Easing, El, GrowthSpec, Icon, ScrollSpec, Spring, Transition, Tx, col, el, icon, row, text};
 
-use super::{actions, backdrop, bar, empty, note, opened};
+use super::{actions, backdrop, bar, empty, note, opened, plain_area};
 use crate::core::model::{Content, Entry, Id, Kind};
 use crate::core::settings::Order;
 use crate::core::totp::Totp;
 use crate::ui::components::{
-    Side, TYPED, Tone, button, closed_secret, disabled, icon_button, key_link, key_on_ring, key_ring,
+    Side, TYPED, Tone, button, closed_secret, disabled, floating_button, icon_button, key_link, key_on_ring, key_ring,
     large_secret, search_field, split,
 };
 use crate::ui::dialog::Dialog;
 use crate::ui::state::{Session, State, line};
 use crate::ui::theme::{self, BODY, TITLE};
-use crate::ui::{format, icons};
+use crate::ui::{format, icons, layout};
 
 const ROW: f32 = 48.0;
 const FOLDER_ROW: f32 = 44.0;
-pub const KEY_ROOM: f32 = 262.0;
-const HEADER: f32 = 32.0;
-const RING_LEFT: f32 = 24.0;
 const TAG_GAP: f32 = 28.0;
 const STRETCH: Spring = Spring::new(0.307, 0.12);
 const LAST_STAGGERED: usize = 15;
+
+fn header_height() -> f32 {
+    if layout::compact() { 44.0 } else { 32.0 }
+}
+
+fn ring_left() -> f32 {
+    if layout::compact() { 8.0 } else { 24.0 }
+}
+
+/// Width for a key at the right of its name.
+pub fn key_room() -> f32 {
+    if layout::compact() { layout::page_width() - layout::name_width() - 48.0 } else { 262.0 }
+}
 
 #[derive(Clone)]
 struct Dragged(Id);
@@ -72,8 +80,12 @@ pub fn new_button(kind: Option<Kind>) -> El {
         Some(Kind::Note) => "Nova nota",
         Some(Kind::Wifi) => "Nova rede",
     };
-    button(Tone::PrimaryOnSecret, "new", Some(&icons::PLUS), label)
-        .help("Ctrl+N")
+    let button = if layout::compact() {
+        floating_button("new", &icons::PLUS, label)
+    } else {
+        button(Tone::PrimaryOnSecret, "new", Some(&icons::PLUS), label).help("Ctrl+N")
+    };
+    button
         .on_press(move |s: &mut State, tx: &mut Tx| s.new_entry(kind.unwrap_or(Kind::Password), None, tx))
 }
 
@@ -101,7 +113,7 @@ pub fn found<'a>(session: &'a Session, kind: Option<Kind>, search: &str, order: 
     entries
 }
 
-pub fn view(state: &State, session: &Session, kind: Option<Kind>, cx: &mut Cx<State>) -> El {
+pub fn view(state: &State, session: &Session, kind: Option<Kind>) -> El {
     let total = session.total(kind);
     let within = match kind {
         None => "nos",
@@ -111,14 +123,14 @@ pub fn view(state: &State, session: &Session, kind: Option<Kind>, cx: &mut Cx<St
     let hint = format::search_hint(within, kind, total);
     let search = search_field(Side::Identity, &hint, &state.search);
     if total == 0 && kind.is_none_or(|kind| session.folders(kind).next().is_none()) {
-        return col().h_full().child(bar(search, kind.map(new_folder))).child(backdrop(nothing_yet(state, kind)));
+        return col().h_full().child(bar(search, kind.map(new_folder))).child(plain_area(nothing_yet(state, kind)));
     }
     let page = col().h_full().child(bar(search, toolbar(state, session, kind)));
     let entries = found(session, kind, &state.search.text, state.settings.order);
     if entries.is_empty() && !state.search.text.is_empty() {
-        let clear = button(Tone::QuietOnSecret, "clear", None, "Limpar busca")
-            .on_press(|s: &mut State| s.search = line());
-        return page.child(backdrop(empty(
+        let clear =
+            button(Tone::QuietOnSecret, "clear", None, "Limpar busca").on_press(|s: &mut State| s.search = line());
+        return page.child(plain_area(empty(
             &icons::MAGNIFYING_GLASS,
             theme::pin_setting(),
             "Nada achado",
@@ -126,8 +138,13 @@ pub fn view(state: &State, session: &Session, kind: Option<Kind>, cx: &mut Cx<St
             [clear],
         )));
     }
-    let page = match session.open.and_then(|id| Some((id, session.entry(&id)?))) {
-        Some((id, entry)) => page.child(open_entry(state, session, id, entry, cx)),
+    let open = session.open.and_then(|id| Some((id, session.entry(&id)?)));
+    if let (true, Some((id, entry))) = (layout::compact(), open) {
+        let alone = col().key("alone").w_full().h_full().scroll(ScrollSpec::default());
+        return alone.child(open_entry(state, session, id, entry));
+    }
+    let page = match open {
+        Some((id, entry)) => page.child(open_entry(state, session, id, entry)),
         None => page,
     };
     let rows = match kind {
@@ -143,7 +160,11 @@ fn import_button(state: &State) -> El {
 }
 
 fn toolbar(state: &State, session: &Session, kind: Option<Kind>) -> Vec<El> {
-    let Some(kind) = kind else { return vec![import_button(state), new_button(None)] };
+    let Some(kind) = kind else {
+        let mut all = vec![import_button(state)];
+        all.extend((!layout::compact()).then(|| new_button(None)));
+        return all;
+    };
     if let Some(selected) = &session.selected {
         let count = format::count(selected.len(), "selecionado", "selecionados");
         let label = text(count).font(BODY).color(theme::text_on_secret_muted());
@@ -170,7 +191,9 @@ fn toolbar(state: &State, session: &Session, kind: Option<Kind>) -> Vec<El> {
             }
         },
     );
-    vec![organize, new_folder(kind), new_button(Some(kind))]
+    let mut all = vec![organize, new_folder(kind)];
+    all.extend((!layout::compact()).then(|| new_button(Some(kind))));
+    all
 }
 
 fn new_folder(kind: Kind) -> El {
@@ -189,7 +212,7 @@ fn nothing_yet(state: &State, kind: Option<Kind>) -> El {
         Some(Kind::Note) => ("Nenhuma nota", "Guarde códigos e textos que só você deve ler."),
         Some(Kind::Wifi) => ("Nenhuma rede", "Guarde o nome e a senha das suas redes."),
     };
-    let mut buttons = vec![new_button(kind)];
+    let mut buttons: Vec<El> = (!layout::compact()).then(|| new_button(kind)).into_iter().collect();
     if matches!(kind, None | Some(Kind::Password)) {
         buttons.push(import_button(state));
     }
@@ -250,7 +273,9 @@ fn list(rows: Vec<Row>) -> El {
                 .into()
             },
             move |state: &State, i| {
-                let Some(session) = &state.session else { return el() };
+                let Some(session) = &state.session else {
+                    return el();
+                };
                 match &rows[i] {
                     Row::Folder { id, name, count, warned } => folder(session, *id, name, *count, *warned),
                     Row::Entry { id, order, hung } => match session.entry(id) {
@@ -261,7 +286,9 @@ fn list(rows: Vec<Row>) -> El {
                 }
             },
         );
-    col().key("list").w_full().h_full().scroll(ScrollSpec::default()).child(rows)
+    // Room to scroll the last row out from under the floating button.
+    let end = layout::compact().then(|| el().h(layout::FLOATING_ROOM));
+    col().key("list").w_full().h_full().scroll(ScrollSpec::default()).child(rows).children(end)
 }
 
 fn folder_key(id: Option<Id>) -> String {
@@ -274,7 +301,9 @@ fn folder(session: &Session, id: Option<Id>, name: &str, count: usize, warned: u
         session.drawn_flat.set(true);
     }
     let toggle = move |s: &mut State, tx: &mut Tx| {
-        let Some(session) = &mut s.session else { return };
+        let Some(session) = &mut s.session else {
+            return;
+        };
         if session.collapsed.remove(&id) {
             session.stretched = Some(id);
             session.drawn_flat.set(false);
@@ -297,7 +326,7 @@ fn folder(session: &Session, id: Option<Id>, name: &str, count: usize, warned: u
         .focusable(true)
         .grow(1.0)
         .min_w(0.0)
-        .h(HEADER)
+        .h(header_height())
         .px(4.0)
         .gap(12.0)
         .center_y()
@@ -311,12 +340,12 @@ fn folder(session: &Session, id: Option<Id>, name: &str, count: usize, warned: u
         .child(el().grow(1.0))
         .child(text(if closed { "Abrir" } else { "Fechar" }).font(BODY).color(muted).a11y_hidden());
     let mut name_row = row()
-        .h(HEADER)
-        .pl(RING_LEFT)
+        .h(header_height())
+        .pl(ring_left())
         .pr(8.0)
         .gap(8.0)
         .center_y()
-        .child(key_ring(HEADER, !closed && count > 0))
+        .child(key_ring(header_height(), !closed && count > 0))
         .child(header);
     if let Some(id) = id
         && let Some(kind) = session.items.iter().find_map(|(known, item)| match item {
@@ -339,7 +368,12 @@ fn folder(session: &Session, id: Option<Id>, name: &str, count: usize, warned: u
                     .on_press(move |s: &mut State| s.ask(Dialog::DeleteFolder(id, kind))),
             );
     }
-    takes_entries(split(col().w(theme::NAME_WIDTH).child(name_row), el()).h(HEADER), id)
+    let sides = if layout::compact() {
+        row().w_full().child(name_row.w_full().fill(theme::surface_identity()))
+    } else {
+        split(col().w(layout::name_width()).child(name_row), el())
+    };
+    takes_entries(sides.h(header_height()), id)
 }
 
 fn takes_entries(row: El, folder: Option<Id>) -> El {
@@ -368,6 +402,7 @@ fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, order: usi
         Some(false) => &icons::CIRCLE,
         None => glyph(kind),
     };
+    let compact = layout::compact();
     let detail = format::detail(entry);
     let warning = problem.map(|problem| format::problem(*problem));
     let mut label = format!("{}, {detail}", entry.name);
@@ -394,7 +429,9 @@ fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, order: usi
         .drag_preview_label(entry.name.clone())
         .on_press(move |s: &mut State, tx: &mut Tx| {
             tx.request_poll();
-            let Some(session) = &mut s.session else { return };
+            let Some(session) = &mut s.session else {
+                return;
+            };
             match &mut session.selected {
                 Some(all) => {
                     if !all.remove(&id) {
@@ -406,24 +443,27 @@ fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, order: usi
             }
         })
         .child(icon(left_glyph, 18.0).color(ink))
-        .child(text(entry.name.clone()).font(BODY).color(ink).truncate().max_w(220.0).a11y_hidden())
         .child(
-            text(detail)
+            text(entry.name.clone())
                 .font(BODY)
-                .color(ink.alpha(0.78))
-                .grow(1.0)
-                .align(rune::Align::End)
+                .color(ink)
                 .truncate()
+                .max_w(if compact { layout::name_width() } else { 220.0 })
+                .shrink()
                 .a11y_hidden(),
-        );
+        )
+        .children((!compact).then(|| {
+            text(detail).font(BODY).color(ink.alpha(0.78)).grow(1.0).align(rune::Align::End).truncate().a11y_hidden()
+        }));
     if is_open {
         pin = pin.border(2.0, theme::text_on_identity());
     }
     if let Some(on) = selected {
         pin = pin.role("checkbox").checked(on);
     }
-    let mut left = el().w(theme::NAME_WIDTH).h(height);
-    let mut holder = row().w_full().h_full().center_y().pl(if in_folder { RING_LEFT + TAG_GAP } else { 24.0 });
+    let mut left = el().w(layout::name_width()).h(height);
+    let mut holder =
+        row().w_full().h_full().center_y().pl(if in_folder { ring_left() + TAG_GAP } else { layout::margin() });
     if problem.is_some() {
         holder = holder.pr(8.0);
     }
@@ -432,7 +472,7 @@ fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, order: usi
         let slide = Curve::tween(0.24, Easing::EASE_OUT);
         holder = holder
             .key("pin-holder")
-            .transition(Transition::asymmetric(Transition::offset(-theme::NAME_WIDTH, 0.0), Transition::opacity()))
+            .transition(Transition::asymmetric(Transition::offset(-layout::name_width(), 0.0), Transition::opacity()))
             .transition_motion(slide, slide)
             .enter_delay(order.min(LAST_STAGGERED) as f32 * 0.03);
         if arriving {
@@ -441,17 +481,18 @@ fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, order: usi
     }
     left = left.child(holder.child(pin));
     if let Some(Hung { last }) = hung {
-        left = left.child(key_link(height, TAG_GAP, last).absolute(RING_LEFT, 0.0));
+        left = left.child(key_link(height, TAG_GAP, last).absolute(ring_left(), 0.0));
     }
 
-    let mut right = row().h(height).pr(24.0).gap(12.0).center_y();
+    let mut right =
+        row().h(height).pr(if compact { 4.0 } else { 24.0 }).gap(if compact { 0.0 } else { 12.0 }).center_y();
     if kind == Kind::Note {
         right = right.child(closed_secret(1));
     } else if let Content::Password { password, .. } | Content::Wifi { password, .. } = &entry.content {
         let shift = if problem.is_some() { -8.0 } else { 0.0 };
-        right = right.child(key_on_ring(state.teeth(password), 40.0, KEY_ROOM).offset(shift, 0.0));
+        right = right.child(key_on_ring(state.teeth(password), 40.0, key_room()).offset(shift, 0.0));
     }
-    if let Some(warning) = warning {
+    if let Some(warning) = warning.filter(|_| !compact) {
         right = right.child(text(warning).font(BODY).color(theme::text_on_secret()).truncate().shrink().a11y_hidden());
     }
     right = right.child(el().grow(1.0));
@@ -462,7 +503,7 @@ fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, order: usi
                 icon_button("copy", &icons::COPY, &format!("Copiar {name}"), theme::text_on_secret_muted())
                     .on_press(move |s: &mut State, tx: &mut Tx| s.copy(id, tx)),
             )
-            .child(
+            .children((!compact).then(|| {
                 icon_button("show", &icons::EYE, &format!("Mostrar {name}"), theme::text_on_secret_muted()).on_press(
                     move |s: &mut State, tx: &mut Tx| {
                         tx.request_poll();
@@ -470,8 +511,8 @@ fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, order: usi
                             session.open_entry(id, true);
                         }
                     },
-                ),
-            );
+                )
+            }));
     }
     let row = split(left, right).role("listitem");
     if !in_folder {
@@ -480,16 +521,26 @@ fn entry_row(state: &State, session: &Session, id: Id, entry: &Entry, order: usi
     takes_entries(row.animated_height(height, STRETCH).clip_y(), session.shelf(entry))
 }
 
-pub fn open_entry(state: &State, session: &Session, id: Id, entry: &Entry, cx: &mut Cx<State>) -> El {
+pub fn open_entry(state: &State, session: &Session, id: Id, entry: &Entry) -> El {
     let shown = session.shown;
-    let room = cx.window_size().0 - 240.0 - theme::NAME_WIDTH - 24.0;
+    let room = if layout::compact() {
+        layout::page_width() - 16.0
+    } else {
+        layout::page_width() - layout::name_width() - 24.0
+    };
     let (lines, secret, extra) = match &entry.content {
-        Content::Note { text } => return note::open(session, id, entry, text, cx),
-        Content::Password { username, site, password, notes, .. } => ([username.as_str(), site.as_str()], password, notes),
+        Content::Note { text } => return note::open(session, id, entry, text),
+        Content::Password { username, site, password, notes, .. } => {
+            ([username.as_str(), site.as_str()], password, notes)
+        }
         Content::Wifi { security, password, notes } => ([security.as_str(), ""], password, notes),
     };
     let drawing = if secret.is_empty() {
-        row().h(96.0).px(24.0).center_y().child(text("Sem senha").font(TITLE).color(theme::text_on_secret_muted()))
+        row()
+            .h(96.0)
+            .px(layout::margin())
+            .center_y()
+            .child(text("Sem senha").font(TITLE).color(theme::text_on_secret_muted()))
     } else {
         large_secret(state.teeth(secret), shown.then_some(secret.as_str()), room)
     };
@@ -499,7 +550,7 @@ pub fn open_entry(state: &State, session: &Session, id: Id, entry: &Entry, cx: &
             text(extra.to_string())
                 .font(BODY)
                 .color(theme::text_on_secret())
-                .px(24.0)
+                .px(layout::margin())
                 .wrap()
                 .max_h(120.0)
                 .scroll(ScrollSpec::default()),
@@ -537,7 +588,7 @@ fn one_time_code(id: Id, totp: &Totp) -> El {
     let muted = theme::text_on_secret_muted();
     row()
         .key("one-time-code")
-        .px(24.0)
+        .px(layout::margin())
         .gap(12.0)
         .center_y()
         .child(text("Código 2FA").font(BODY).color(muted))

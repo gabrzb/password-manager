@@ -1,22 +1,15 @@
 use rune::{El, ScrollSpec, Tx, col, row, text};
 
-use super::bar;
+use super::title_bar;
 use crate::core::model::{Id, Kind};
-use crate::ui::components::{Side, Tone, button, field, labeled, name_side, split, stepper, switch};
+use crate::ui::components::{Side, Tone, button, field, labeled, name_side, section, split, stepper, switch};
 use crate::ui::editor::Editor;
 use crate::ui::state::{Session, State};
 use crate::ui::theme::{self, BODY, TITLE};
-use crate::ui::{format, icons};
+use crate::ui::{format, icons, layout};
 
 pub fn view(state: &State, session: &Session) -> El {
     let editor = &state.editor;
-    let new = editor.id.is_none();
-    let title = match (new, editor.kind) {
-        (true, Kind::Password) => "Nova senha",
-        (true, Kind::Note) => "Nova nota",
-        (true, Kind::Wifi) => "Nova rede",
-        (false, _) => "Editar registro",
-    };
     let save = button(Tone::PrimaryOnSecret, "save", None, "Salvar")
         .help("Ctrl+S")
         .on_press(|s: &mut State, tx: &mut Tx| s.save_editor(tx));
@@ -24,10 +17,15 @@ pub fn view(state: &State, session: &Session) -> El {
         let screen = s.screen;
         s.go(screen, tx);
     });
-    let heading = text(title).key("editor-title").font(TITLE).color(theme::text_on_identity());
-    col().h_full().child(bar(heading, [cancel, save])).child(
+    let heading = text(editor.title()).key("editor-title").font(TITLE).color(theme::text_on_identity());
+    let page = col().h_full().child(title_bar(heading, vec![cancel, save]));
+    if layout::compact() {
+        let both = section(identity(editor, session), secret(editor, session)).key("editor");
+        return page.child(both.grow(1.0).min_h(0.0).scroll(ScrollSpec::default()));
+    }
+    page.child(
         split(
-            identity(editor, session).h_full(),
+            identity(editor, session).h_full().scroll(ScrollSpec::default()),
             secret(editor, session).h_full().scroll(ScrollSpec::default()),
         )
         .key("editor")
@@ -38,7 +36,7 @@ pub fn view(state: &State, session: &Session) -> El {
 
 fn identity(editor: &Editor, session: &Session) -> El {
     let side = Side::Identity;
-    let mut all = name_side().px(24.0).pt(8.0).pb(24.0).gap(16.0).scroll(ScrollSpec::default());
+    let mut all = name_side().px(layout::margin()).pt(8.0).pb(24.0).gap(16.0);
     if editor.id.is_none() {
         let mut kinds = row().key("kinds").role("radiogroup").label("Tipo").gap(8.0).focus_group();
         for (kind, name) in [(Kind::Password, "Senha"), (Kind::Note, "Nota"), (Kind::Wifi, "Wifi")] {
@@ -95,7 +93,7 @@ fn folder_choice(id: Option<Id>, name: &str, on: bool) -> El {
 
 fn secret(editor: &Editor, session: &Session) -> El {
     let side = Side::Secret;
-    let mut all = col().key("editor-secret").px(24.0).pt(8.0).pb(24.0).gap(16.0);
+    let mut all = col().key("editor-secret").px(layout::margin()).pt(8.0).pb(24.0).gap(16.0);
     if editor.kind != Kind::Note {
         let shown = editor.secret.is_revealed();
         let input = field(side, "secret", None, "Senha", "", &editor.secret, |s| &mut s.editor.secret);
@@ -105,7 +103,8 @@ fn secret(editor: &Editor, session: &Session) -> El {
                 "Senha",
                 row()
                     .gap(8.0)
-                    .child(input.grow(1.0))
+                    .flex_wrap()
+                    .child(if layout::compact() { input.w_full() } else { input.grow(1.0) })
                     .child(
                         button(
                             Tone::QuietOnSecret,

@@ -1,12 +1,31 @@
-use rune::{Color, El, Icon, Spring, col, el, icon, row, text};
+use rune::{Color, El, Icon, ScrollSpec, Spring, col, el, icon, row, text};
 
 use super::{Tone, button, logo};
 use crate::core::model::Kind;
 use crate::ui::state::{Page, Screen, Session, State};
 use crate::ui::theme::{self, BODY, TITLE};
-use crate::ui::{format, icons};
+use crate::ui::{format, icons, layout};
 
 const BOLT: Spring = Spring::new(0.28, 0.12);
+
+fn item_height() -> f32 {
+    if layout::compact() { 44.0 } else { 36.0 }
+}
+
+pub fn title(page: Page) -> &'static str {
+    match page {
+        Page::Home => "Geral",
+        Page::All => "Todos os registros",
+        Page::Kind(Kind::Password) => "Senhas",
+        Page::Kind(Kind::Note) => "Notas segredo",
+        Page::Kind(Kind::Wifi) => "Wifi",
+        Page::Generator => "Gerador",
+        Page::Backup => "Backup",
+        Page::Security => "Segurança",
+        Page::Trash => "Lixeira",
+        Page::Preferences => "Preferências",
+    }
+}
 
 /// Top of the bolt behind the current page. It has one place for all, so it can slide.
 fn bolt_top(page: Page) -> f32 {
@@ -22,21 +41,21 @@ fn bolt_top(page: Page) -> f32 {
         Page::Trash => (8, 2),
         Page::Preferences => (9, 2),
     };
-    76.0 + index as f32 * 40.0 + lines as f32 * 21.0
+    76.0 + index as f32 * (item_height() + 4.0) + lines as f32 * 21.0
 }
 
 pub fn sidebar(state: &State, session: &Session, current: Page) -> El {
-    let item = |page, glyph, color, label: &str, total: Option<usize>| {
-        entry(page, page == current, glyph, color, label, total)
-    };
+    let width = if layout::compact() { 288.0 } else { 240.0 };
+    let item =
+        |page, glyph, color, total: Option<usize>| entry(page, page == current, glyph, color, title(page), total);
     let muted = theme::text_on_identity_muted();
     let kinds = |kind| Some(session.total(kind));
     let (warnings, deleted) = (session.problems.len(), session.trash().len());
-    col()
+    let all = col()
         .key("sidebar")
         .role("navigation")
         .label("Cofre")
-        .w(240.0)
+        .w(width)
         .h_full()
         .padding(16.0)
         .gap(4.0)
@@ -44,7 +63,7 @@ pub fn sidebar(state: &State, session: &Session, current: Page) -> El {
         .child(
             el().key("bolt")
                 .absolute(16.0, bolt_top(current))
-                .size(208.0, 36.0)
+                .size(width - 32.0, item_height())
                 .radius(theme::RADIUS_CONTROL)
                 .fill(theme::surface_raised_identity())
                 .motion(BOLT)
@@ -60,18 +79,18 @@ pub fn sidebar(state: &State, session: &Session, current: Page) -> El {
                 .child(logo())
                 .child(text("Keepo").font(TITLE).color(theme::text_on_identity())),
         )
-        .child(item(Page::Home, &icons::HOUSE, muted, "Geral", None))
+        .child(item(Page::Home, &icons::HOUSE, muted, None))
         .child(line("line-1"))
-        .child(item(Page::All, &icons::ROWS, muted, "Todos os registros", kinds(None)))
-        .child(item(Page::Kind(Kind::Password), &icons::KEY, theme::mark_password(), "Senhas", kinds(Some(Kind::Password))))
-        .child(item(Page::Kind(Kind::Note), &icons::NOTE, theme::mark_note(), "Notas segredo", kinds(Some(Kind::Note))))
-        .child(item(Page::Kind(Kind::Wifi), &icons::WIFI_HIGH, theme::mark_wifi(), "Wifi", kinds(Some(Kind::Wifi))))
+        .child(item(Page::All, &icons::ROWS, muted, kinds(None)))
+        .child(item(Page::Kind(Kind::Password), &icons::KEY, theme::mark_password(), kinds(Some(Kind::Password))))
+        .child(item(Page::Kind(Kind::Note), &icons::NOTE, theme::mark_note(), kinds(Some(Kind::Note))))
+        .child(item(Page::Kind(Kind::Wifi), &icons::WIFI_HIGH, theme::mark_wifi(), kinds(Some(Kind::Wifi))))
         .child(line("line-2"))
-        .child(item(Page::Generator, &icons::DICE_FIVE, muted, "Gerador", None))
-        .child(item(Page::Backup, &icons::ARCHIVE, muted, "Backup", None))
-        .child(item(Page::Security, &icons::SHIELD, muted, "Segurança", (warnings > 0).then_some(warnings)))
-        .child(item(Page::Trash, &icons::TRASH, muted, "Lixeira", (deleted > 0).then_some(deleted)))
-        .child(item(Page::Preferences, &icons::SLIDERS_HORIZONTAL, muted, "Preferências", None))
+        .child(item(Page::Generator, &icons::DICE_FIVE, muted, None))
+        .child(item(Page::Backup, &icons::ARCHIVE, muted, None))
+        .child(item(Page::Security, &icons::SHIELD, muted, (warnings > 0).then_some(warnings)))
+        .child(item(Page::Trash, &icons::TRASH, muted, (deleted > 0).then_some(deleted)))
+        .child(item(Page::Preferences, &icons::SLIDERS_HORIZONTAL, muted, None))
         .child(el().key("space").grow(1.0))
         .child(
             col()
@@ -90,7 +109,7 @@ pub fn sidebar(state: &State, session: &Session, current: Page) -> El {
                                 .truncate(),
                         )
                         .child(
-                            text(format::short_path(&state.path))
+                            text(state.place(&state.path))
                                 .font(BODY)
                                 .color(theme::text_on_identity_muted())
                                 .truncate_head(),
@@ -101,7 +120,8 @@ pub fn sidebar(state: &State, session: &Session, current: Page) -> El {
                         .help("Bloquear o cofre (Ctrl+L)")
                         .on_press(|s: &mut State, tx: &mut rune::Tx| s.go(Screen::Login, tx)),
                 ),
-        )
+        );
+    if layout::compact() { all.scroll(ScrollSpec::default()) } else { all }
 }
 
 fn line(key: &str) -> El {
@@ -119,7 +139,7 @@ fn entry(page: Page, current: bool, glyph: &'static Icon, color: Color, label: &
             None => label.into(),
         })
         .focusable(true)
-        .h(36.0)
+        .h(item_height())
         .px(12.0)
         .gap(12.0)
         .center_y()

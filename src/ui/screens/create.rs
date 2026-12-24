@@ -1,12 +1,14 @@
-use rune::{Cx, El, Tx, col, el, row, text};
+use rune::{El, ScrollSpec, Tx, col, el, row, text};
 
 use crate::core::crypto;
 use crate::ui::components::{Side, Tone, VAULT_SIDE, button, disabled, field, labeled, padlock, switch};
+use crate::ui::layout;
 use crate::ui::state::{Screen, State};
 use crate::ui::theme::{self, BODY, DISPLAY};
 
-pub fn view(state: &State, cx: &mut Cx<State>) -> El {
-    let (width, height) = cx.window_size();
+pub fn view(state: &State) -> El {
+    let (width, height) = layout::size();
+    let compact = layout::compact();
     let form = &state.form;
     let strength = if form.new.text.is_empty() {
         "Quatro ou mais palavras que não combinam entre si são fáceis de lembrar e difíceis de adivinhar."
@@ -24,11 +26,7 @@ pub fn view(state: &State, cx: &mut Cx<State>) -> El {
     };
     let left = col()
         .key("create-side")
-        .w(VAULT_SIDE)
-        .h_full()
-        .px(48.0)
         .gap(16.0)
-        .justify_center()
         .fill(theme::surface_identity())
         .child(text("Criar cofre").font(DISPLAY).color(theme::text_on_identity()))
         .child(
@@ -76,6 +74,10 @@ pub fn view(state: &State, cx: &mut Cx<State>) -> El {
                     .on_press(|s: &mut State| s.show(Screen::Vaults)),
             ),
         );
+    if compact {
+        return left.w_full().h_full().px(16.0).pt(24.0).pb(24.0).scroll(ScrollSpec::default());
+    }
+    let left = left.w(VAULT_SIDE).h_full().px(48.0).justify_center();
     el().w_full()
         .h_full()
         .clip_soft(0.0)

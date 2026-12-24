@@ -1,15 +1,15 @@
-use rune::{Cx, El, ScrollSpec, Tx, col, row};
+use rune::{El, ScrollSpec, Tx, col, row};
 
-use super::{actions, backdrop, bar, empty, entries, gap, opened, setting};
+use super::{actions, bar, empty, entries, gap, opened, plain_area, setting};
 use crate::core::model::{Content, Entry, Id, Item, Kind};
 use crate::ui::components::{Side, Tone, button, key_on_ring, name_side, search_field, segmented, split, switch};
 use crate::ui::dialog::Dialog;
-use crate::ui::{format, icons};
 use crate::ui::state::{Session, State};
 use crate::ui::theme::{self, BODY};
+use crate::ui::{format, icons, layout};
 use rune::{icon, text};
 
-pub fn view(state: &State, session: &Session, _: &mut Cx<State>) -> El {
+pub fn view(state: &State, session: &Session) -> El {
     let total = session.total(Some(Kind::Password));
     let hint = format::search_hint("nas", Some(Kind::Password), total);
     let found: Vec<_> = entries::found(session, Some(Kind::Password), &state.search.text, state.settings.order)
@@ -24,10 +24,15 @@ pub fn view(state: &State, session: &Session, _: &mut Cx<State>) -> El {
         } else {
             "Nenhum aviso combina com a busca."
         };
-        list = list.child(empty(&icons::SHIELD, theme::pin_note(), "Tudo na linha", hint, []).h(260.0));
+        list = list.child(empty(&icons::SHIELD, theme::pin_note(), "Tudo na linha", hint, []).min_h(260.0));
     } else {
         let current = found.iter().find(|(id, _)| session.open == Some(**id)).unwrap_or(&found[0]);
-        page = page.child(warning(state, session, *current.0, current.1));
+        let top = warning(state, session, *current.0, current.1);
+        if layout::compact() {
+            list = list.child(top);
+        } else {
+            page = page.child(top);
+        }
         for (id, entry) in &found {
             list = list.child(warning_row(state, session, **id, entry, id == &current.0));
         }
@@ -110,11 +115,13 @@ pub fn view(state: &State, session: &Session, _: &mut Cx<State>) -> El {
                 },
             ),
         ));
-    page.child(backdrop(list))
+    page.child(plain_area(list))
 }
 
 fn reason(session: &Session, id: Id, entry: &Entry) -> String {
-    let Some(problem) = session.problems.get(&id) else { return String::new() };
+    let Some(problem) = session.problems.get(&id) else {
+        return String::new();
+    };
     if *problem != crate::core::health::Problem::Repeated {
         return format::problem(*problem);
     }
@@ -139,11 +146,13 @@ fn password(entry: &Entry) -> Option<&str> {
 
 fn warning(state: &State, session: &Session, id: Id, entry: &Entry) -> El {
     let teeth = state.teeth(password(entry).unwrap_or_default());
-    let secret = row()
-        .gap(16.0)
-        .center_y()
-        .child(key_on_ring(teeth, 96.0, 340.0))
-        .child(text(reason(session, id, entry)).font(theme::TITLE).color(theme::text_on_secret()).wrap().grow(1.0));
+    let why = text(reason(session, id, entry)).font(theme::TITLE).color(theme::text_on_secret()).wrap();
+    let key = key_on_ring(teeth, 96.0, 340.0);
+    let secret = if layout::compact() {
+        col().gap(8.0).child(key).child(why.px(16.0))
+    } else {
+        row().gap(16.0).center_y().child(key).child(why.grow(1.0))
+    };
     let since = jiff::Timestamp::from_second(entry.password_since()).map_or(String::new(), |at| {
         let when = format::day_and_time(at, jiff::Timestamp::now(), &jiff::tz::TimeZone::system());
         format!("Senha desde: {when}")
@@ -192,21 +201,30 @@ fn warning_row(state: &State, session: &Session, id: Id, entry: &Entry, current:
             }
         })
         .child(icon(entries::glyph(Kind::Password), 18.0).color(ink))
-        .child(text(entry.name.clone()).font(BODY).color(ink).truncate().a11y_hidden())
-        .child(
-            text(format::detail(entry)).font(BODY).color(ink.alpha(0.78)).grow(1.0).align(rune::Align::End).truncate().a11y_hidden(),
-        );
+        .child(text(entry.name.clone()).font(BODY).color(ink).truncate().shrink().a11y_hidden())
+        .children((!layout::compact()).then(|| {
+            text(format::detail(entry))
+                .font(BODY)
+                .color(ink.alpha(0.78))
+                .grow(1.0)
+                .align(rune::Align::End)
+                .truncate()
+                .a11y_hidden()
+        }));
     if current {
         pin = pin.border(2.0, theme::text_on_identity());
     }
+    let teeth = state.teeth(password(entry).unwrap_or_default());
+    let key = (!layout::compact()).then(|| key_on_ring(teeth, 40.0, entries::key_room()));
     split(
-        name_side().h(48.0).pl(24.0).justify_center().child(pin),
+        name_side().h(48.0).pl(layout::margin()).justify_center().child(pin),
         row()
             .h(48.0)
             .gap(12.0)
+            .px(if layout::compact() { 12.0 } else { 0.0 })
             .center_y()
-            .child(key_on_ring(state.teeth(password(entry).unwrap_or_default()), 40.0, entries::KEY_ROOM))
-            .child(text(reason).font(BODY).color(theme::text_on_secret()).a11y_hidden()),
+            .children(key)
+            .child(text(reason).font(BODY).color(theme::text_on_secret()).truncate().shrink().a11y_hidden()),
     )
     .key(format!("warning-{}", format::hex(&id)))
 }

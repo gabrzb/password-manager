@@ -1,18 +1,18 @@
 use std::f32::consts::{PI, TAU};
 
-use rune::{Cursor, Cx, Drag, El, Phase, ScrollSpec, Tx, col, row, text};
+use rune::{Cursor, Drag, El, Phase, ScrollSpec, Tx, col, row, text};
 
 use super::blank;
 use crate::core::generator::{MAX_LENGTH, MIN_LENGTH};
 use crate::core::model::Kind;
 use crate::ui::components::{Side, Tone, button, dial, icon_button, segmented, stepper, switch};
 use crate::ui::state::{Session, State};
-use crate::ui::theme::{self, BODY, DISPLAY, TITLE};
-use crate::ui::{format, icons};
+use crate::ui::theme::{self, BODY, DISPLAY, HEADLINE, TITLE};
+use crate::ui::{format, icons, layout};
 
-pub fn view(session: &Session, cx: &mut Cx<State>) -> El {
-    let (window, height) = cx.window_size();
-    let width = window - 240.0;
+pub fn view(session: &Session) -> El {
+    let (width, height) = (layout::page_width(), layout::size().1);
+    let (compact, margin) = (layout::compact(), layout::margin());
     let options = session.options;
     let toggle = |key: &'static str, label: &'static str, on: bool, flip: fn(&mut Session)| {
         row()
@@ -27,19 +27,28 @@ pub fn view(session: &Session, cx: &mut Cx<State>) -> El {
             .child(text(label).font(BODY).color(theme::text_on_identity()).a11y_hidden())
     };
     let length = session.generated.chars().count();
-    let cell = ((width - 48.0) / length.max(1) as f32).min(32.0);
-    let mut letters = row().key("letters").pl(24.0).a11y_hidden();
-    for c in session.generated.chars() {
-        letters = letters.child(
-            text(c.to_string())
-                .font(if cell < 20.0 { BODY } else { TITLE })
-                .color(theme::text_on_secret())
-                .size(cell, 56.0)
-                .align(rune::Align::Center)
-                .align_y(rune::Align::Center),
-        );
+    let fit = (width - margin * 2.0) / length.max(1) as f32;
+    // On a phone a long password goes on to the next line instead of shrinking.
+    let cell = if compact { fit.clamp(20.0, 32.0) } else { fit.min(32.0) };
+    let line = if cell > fit { 32.0 } else { 56.0 };
+    let mut letters = row().key("letters").px(margin).a11y_hidden();
+    if compact {
+        letters = letters.flex_wrap().pt(16.0).pb(16.0);
     }
-    let mut characters = row().gap(24.0).center_y().flex_wrap();
+    let letter = |c: char| {
+        text(c.to_string())
+            .font(if cell < 20.0 { BODY } else { TITLE })
+            .color(theme::text_on_secret())
+            .size(cell, line)
+            .align(rune::Align::Center)
+            .align_y(rune::Align::Center)
+    };
+    letters = if compact && options.by_words {
+        letters.children(session.generated.split_inclusive('-').map(|word| row().children(word.chars().map(letter))))
+    } else {
+        letters.children(session.generated.chars().map(letter))
+    };
+    let mut characters = row().gap(if compact { 20.0 } else { 24.0 }).center_y().flex_wrap();
     if !options.by_words {
         characters = characters
             .child(toggle("lower", "Minúsculas", options.lower, |s| s.options.lower ^= true))
@@ -59,9 +68,39 @@ pub fn view(session: &Session, cx: &mut Cx<State>) -> El {
             s.generate();
         },
     );
-    let mut wheel = dial((height * 0.37).clamp(220.0, 300.0), length, session.dial, session.trimming);
+    let mut wheel =
+        dial(if compact { 220.0 } else { (height * 0.37).clamp(220.0, 300.0) }, length, session.dial, session.trimming);
     if !options.by_words {
         wheel = wheel.cursor(Cursor::Grab).help("Gire para mudar o tamanho").on_drag(turn);
+    }
+    let options = col().key("options").min_w(0.0).gap(32.0).child(characters).child(stepper(
+        Side::Identity,
+        "length",
+        "Tamanho da senha",
+        &format::size(&options),
+        |s, by| {
+            s.change_length(by);
+            s.generate();
+        },
+    ));
+    if compact {
+        let made = col().fill(theme::surface_secret()).child(row().px(margin).pt(12.0).child(mode)).child(letters);
+        return col()
+            .key("machine")
+            .h_full()
+            .fill(theme::surface_identity())
+            .scroll(ScrollSpec::default())
+            .child(made)
+            .child(
+                col()
+                    .padding(margin)
+                    .pb(24.0)
+                    .gap(28.0)
+                    .child(result(session))
+                    .child(row().w_full().justify_center().child(wheel))
+                    .child(options)
+                    .child(previous(session)),
+            );
     }
     let machine = col()
         .key("machine")
@@ -80,34 +119,21 @@ pub fn view(session: &Session, cx: &mut Cx<State>) -> El {
                 .center_y()
                 .fill(theme::surface_identity())
                 .child(wheel)
-                .child(
-                    col().key("options").grow(1.0).min_w(0.0).gap(32.0).child(characters).child(stepper(
-                        Side::Identity,
-                        "length",
-                        "Tamanho da senha",
-                        &format::size(&options),
-                        |s, by| {
-                            s.change_length(by);
-                            s.generate();
-                        },
-                    )),
-                ),
+                .child(options.grow(1.0)),
         );
-    col().h_full().fill(theme::surface_identity()).child(machine).child(
-        row()
-            .grow(1.0)
-            .min_h(0.0)
-            .gap(48.0)
-            .padding(24.0)
-            .child(result(session))
-            .child(previous(session)),
-    )
+    col()
+        .h_full()
+        .fill(theme::surface_identity())
+        .child(machine)
+        .child(row().grow(1.0).min_h(0.0).gap(48.0).padding(24.0).child(result(session)).child(previous(session)))
 }
 
 /// Clockwise adds characters, and the dial stops with the hand at the shortest and the longest.
 fn turn(s: &mut State, drag: &mut Drag, _: &mut Tx) {
     const STEP: f32 = TAU / 24.0;
-    let Some(session) = &mut s.session else { return };
+    let Some(session) = &mut s.session else {
+        return;
+    };
     let angle = (drag.y - drag.h / 2.0).atan2(drag.x - drag.w / 2.0);
     if drag.phase != Phase::Move {
         session.trimming = false;
@@ -137,42 +163,46 @@ fn result(session: &Session) -> El {
         75..100 => ("Forte", format!("{bits} bits de sorteio")),
         _ => ("Muito forte", format!("{bits} bits de sorteio")),
     };
-    col()
-        .w(440.0)
-        .h_full()
-        .gap(16.0)
-        .justify_center()
-        .child(text(title).key("rating").font(DISPLAY).color(theme::text_on_identity()))
-        .child(text(detail).font(TITLE).color(theme::text_on_identity_muted()).wrap())
-        .child(
-            row()
-                .gap(12.0)
-                .child(
-                    button(Tone::PrimaryOnIdentity, "use", None, "Salvar em registro").on_press(
-                        |s: &mut State, tx: &mut Tx| {
-                            let Some(session) = &s.session else { return };
-                            let secret = rune::TextEdit::new(session.generated.as_str()).secure();
-                            s.new_entry(Kind::Password, None, tx);
-                            s.editor.secret = secret;
-                        },
-                    ),
-                )
-                .child(button(Tone::QuietOnIdentity, "copy-new", Some(&icons::COPY), "Copiar").on_press(
-                    |s: &mut State, tx: &mut Tx| {
-                        let Some(session) = &s.session else { return };
-                        let secret = session.generated.to_string();
-                        s.copy_secret(secret, "Senha copiada", tx);
-                    },
-                ))
-                .child(
-                    button(Tone::QuietOnIdentity, "again", Some(&icons::DICE_FIVE), "Sortear outra")
-                        .on_press(|s: &mut State| s.generate()),
-                ),
-        )
+    let compact = layout::compact();
+    let side = col().gap(16.0).justify_center();
+    let side = if compact { side.w_full() } else { side.w(440.0).h_full() };
+    side.child(
+        text(title).key("rating").font(if compact { HEADLINE } else { DISPLAY }).color(theme::text_on_identity()),
+    )
+    .child(text(detail).font(if compact { BODY } else { TITLE }).color(theme::text_on_identity_muted()).wrap())
+    .child(
+        row()
+            .gap(if compact { 8.0 } else { 12.0 })
+            .flex_wrap()
+            .child(button(Tone::PrimaryOnIdentity, "use", None, "Salvar em registro").on_press(
+                |s: &mut State, tx: &mut Tx| {
+                    let Some(session) = &s.session else { return };
+                    let secret = rune::TextEdit::new(session.generated.as_str()).secure();
+                    s.new_entry(Kind::Password, None, tx);
+                    s.editor.secret = secret;
+                },
+            ))
+            .child(button(Tone::QuietOnIdentity, "copy-new", Some(&icons::COPY), "Copiar").on_press(
+                |s: &mut State, tx: &mut Tx| {
+                    let Some(session) = &s.session else { return };
+                    let secret = session.generated.to_string();
+                    s.copy_secret(secret, "Senha copiada", tx);
+                },
+            ))
+            .child(
+                button(Tone::QuietOnIdentity, "again", Some(&icons::DICE_FIVE), "Sortear outra")
+                    .on_press(|s: &mut State| s.generate()),
+            ),
+    )
 }
 
 fn previous(session: &Session) -> El {
-    let mut list = col().key("previous").grow(1.0).min_w(0.0).h_full().scroll(ScrollSpec::default());
+    let mut list = col().key("previous");
+    list = if layout::compact() {
+        list.w_full()
+    } else {
+        list.grow(1.0).min_w(0.0).h_full().scroll(ScrollSpec::default())
+    };
     if session.previous.is_empty() {
         return list.justify_center().child(blank("Anteriores", "As senhas que você descartar aqui ficam à mão até o cofre ser bloqueado."));
     }
@@ -180,6 +210,7 @@ fn previous(session: &Session) -> El {
         text("As anteriores somem quando o cofre é bloqueado.")
             .font(BODY)
             .color(theme::text_on_identity_muted())
+            .wrap()
             .mb(8.0),
     );
     let zone = jiff::tz::TimeZone::system();
@@ -202,7 +233,9 @@ fn previous(session: &Session) -> El {
                     icon_button("copy", &icons::COPY, &format!("Copiar a de {length}"), theme::text_on_identity())
                         .on_press(move |s: &mut State, tx: &mut Tx| {
                             let Some(session) = &s.session else { return };
-                            let Some((password, _)) = session.previous.get(index) else { return };
+                            let Some((password, _)) = session.previous.get(index) else {
+                                return;
+                            };
                             let secret = password.to_string();
                             s.copy_secret(secret, "Senha copiada", tx);
                         }),

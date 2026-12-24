@@ -10,6 +10,7 @@ mod format;
 mod icons;
 mod jobs;
 mod keyfile;
+mod layout;
 mod screens;
 mod state;
 #[cfg(test)]
@@ -18,19 +19,21 @@ mod theme;
 mod unlocking;
 
 use rune::{
-    App, AppSpec, Curve, Cx, Easing, El, KeyEvent, PowerEvent, QuitReason, QuitResponse, Transition, Tx, col, el, row,
-    text,
+    App, AppSpec, ColorScheme, Curve, Cx, Easing, El, Key, KeyEvent, PowerEvent, QuitReason, QuitResponse, Transition,
+    Tx, col, el, row, text,
 };
 
-use components::{icon_button, lock_scene, sidebar};
-use screens::{backup, create, dialogs, editor as editor_screen, entries, generator, home, login, preferences, security, trash, vaults};
+use components::{icon_button, lock_scene, sidebar, title};
+use screens::{
+    backup, create, dialogs, editor as editor_screen, entries, generator, home, login, preferences, security, trash,
+    vaults,
+};
 use state::{Page, Screen, State};
-use theme::{BODY, Palette};
+use theme::{BODY, Palette, TITLE};
 
 use crate::core::settings::Theme;
 
 const SHUTDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
-const MIN_SIZE: (f32, f32) = (1100.0, 660.0);
 
 const DISSOLVE: f32 = 0.22;
 
@@ -39,9 +42,11 @@ static FONTS: &[&[u8]] = &[include_bytes!("../../assets/fonts/AtkinsonHyperlegib
 pub fn run() {
     rune::set_app_id("app.keepo.Keepo");
     App::new(spec())
-        .on_key_capture(|state, _, tx| {
+        .on_key_capture(|state, key, tx| {
             state.touch();
-            state.skip_unlocking(tx)
+            // Android sends its Back gesture as Escape, which a focused field would keep to itself.
+            let back = layout::compact() && key.key == Key::Escape && state.dialog.is_none() && !state.menu;
+            state.skip_unlocking(tx) || back && state.back(tx)
         })
         .on_visibility(|state, visible, tx| {
             if !visible {
@@ -68,7 +73,7 @@ pub fn run() {
 
 fn spec() -> AppSpec<State> {
     AppSpec {
-        min_size: Some(MIN_SIZE),
+        min_size: Some(layout::DESKTOP),
         fonts: FONTS,
         families: ("Atkinson Hyperlegible Next", "ui-monospace"),
         setup: Some(|state, waker| {
@@ -76,6 +81,14 @@ fn spec() -> AppSpec<State> {
             state.read_start();
         }),
         poll: Some(|state, clock, tx| {
+            if state.app_folder.is_some() {
+                // Android draws the clock and the battery over the app, in the colour this asks for.
+                tx.set_color_scheme(match state.settings.theme {
+                    Theme::Contrast | Theme::Dark => ColorScheme::Dark,
+                    Theme::Light => ColorScheme::Light,
+                    Theme::System => ColorScheme::System,
+                });
+            }
             let finished = state.finish_jobs(tx);
             let followed = state.follow_backup(tx);
             let stretching = state.session.as_mut().is_some_and(|session| session.stretch(tx));
@@ -90,7 +103,9 @@ fn spec() -> AppSpec<State> {
 }
 
 fn shortcut(state: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
-    let Screen::Page(page) = state.screen else { return false };
+    let Screen::Page(page) = state.screen else {
+        return false;
+    };
     if state.dialog.is_some() {
         return false;
     }
@@ -116,73 +131,131 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         (Theme::Light, _) | (Theme::System, false) => Palette::Light,
     });
     let (width, height) = cx.window_size();
-    let room = state.zoom.get() * (width / MIN_SIZE.0).min(height / MIN_SIZE.1);
-    state.zoom.set((state.settings.text_size as f32 / 14.0).min(room.max(1.0)));
-    cx.zoom(state.zoom.get());
+    let (width, height) = (width * state.zoom.get(), height * state.zoom.get());
+    let zoom = layout::zoom((width, height), state.settings.text_size as f32 / 14.0);
+    state.zoom.set(zoom);
+    cx.zoom(zoom);
+    let [top, right, bottom, left] = cx.safe_area();
+    let bottom = bottom.max(cx.keyboard_inset());
+    let [top, right, bottom, left] = [top, right, bottom, left].map(|inset| inset / zoom);
+    layout::measure(width / zoom - left - right, height / zoom - top - bottom);
     let reduce = state.settings.reduce_motion || cx.system_reduced_motion();
     cx.reduced_motion(reduce);
     state.still.set(reduce);
-    let mut root = el()
-        .key("root")
-        .w_full()
-        .h_full()
-        .fill(theme::surface_secret())
-        .on_pointer_move_local(|s: &mut State, _, tx| {
+    let mut root = el().key("root").w_full().h_full().fill(theme::surface_navigation()).on_pointer_move_local(
+        |s: &mut State, _, tx| {
             s.touch();
             tx.live_only();
-        })
-        .child(el().key("back").absolute(0.0, 0.0).w_full().h_full().children(match (state.screen, &state.session) {
-            (Screen::Create, _) => Some(dissolve("create-screen", create::view(state, cx))),
-            (Screen::Login, _) => None,
-            (Screen::Page(page), Some(session)) => {
-                let content = if state.editor.active {
-                    editor_screen::view(state, session)
-                } else if page == Page::Home && !state.search.text.is_empty() {
-                    entries::view(state, session, None, cx)
-                } else {
-                    match page {
-                        Page::Home => home::view(state, session, cx),
-                        Page::All => entries::view(state, session, None, cx),
-                        Page::Kind(kind) => entries::view(state, session, Some(kind), cx),
-                        Page::Generator => generator::view(session, cx),
-                        Page::Backup => backup::view(state, session),
-                        Page::Security => security::view(state, session, cx),
-                        Page::Trash => trash::view(session),
-                        Page::Preferences => preferences::view(state),
-                    }
-                };
-                let shown = pull_out(&format!("{page:?}-{}", state.editor.active), cx.window_size().0 - 240.0, content);
-                let page = row()
-                    .w_full()
-                    .h_full()
-                    .child(sidebar(state, session, page))
-                    .child(col().key("page").role("main").grow(1.0).min_w(0.0).h_full().clip_soft(0.0).child(shown));
-                Some(dissolve("vault-screen", page))
-            }
-            _ => Some(dissolve_in(0.001, "vaults-screen", vaults::view(state, cx))),
-        }));
+        },
+    );
+    let (width, height) = layout::size();
+    let mut stage =
+        el().key("stage").absolute(left, top).size(width, height).clip_soft(0.0).fill(theme::surface_secret()).child(
+            el().key("back").absolute(0.0, 0.0).w_full().h_full().children(match (state.screen, &state.session) {
+                (Screen::Create, _) => Some(dissolve("create-screen", create::view(state))),
+                (Screen::Login, _) => None,
+                (Screen::Page(page), Some(session)) => {
+                    let content = if state.editor.active {
+                        editor_screen::view(state, session)
+                    } else if page == Page::Home && !state.search.text.is_empty() {
+                        entries::view(state, session, None)
+                    } else {
+                        match page {
+                            Page::Home => home::view(state, session),
+                            Page::All => entries::view(state, session, None),
+                            Page::Kind(kind) => entries::view(state, session, Some(kind)),
+                            Page::Generator => generator::view(session),
+                            Page::Backup => backup::view(state, session),
+                            Page::Security => security::view(state, session),
+                            Page::Trash => trash::view(session),
+                            Page::Preferences => preferences::view(state),
+                        }
+                    };
+                    let shown = pull_out(&format!("{page:?}-{}", state.editor.active), layout::page_width(), content);
+                    let shown =
+                        col().key("page").role("main").grow(1.0).min_w(0.0).min_h(0.0).clip_soft(0.0).child(shown);
+                    let all = if layout::compact() {
+                        col().child(top_bar(state, page)).child(shown.w_full())
+                    } else {
+                        row().child(sidebar(state, session, page)).child(shown.h_full())
+                    };
+                    Some(dissolve("vault-screen", all.w_full().h_full()))
+                }
+                _ => Some(dissolve_in(0.001, "vaults-screen", vaults::view(state))),
+            }),
+        );
     // Its own layer: a screen on its way out paints over what comes after it in the same layer.
     let front = (state.screen == Screen::Login).then(|| {
         let leave = if state.opening.is_some() { 0.001 } else { DISSOLVE };
-        dissolve_in(leave, "login-screen", login::view(state, cx))
+        dissolve_in(leave, "login-screen", login::view(state))
     });
-    root = root.child(el().key("front").absolute(0.0, 0.0).w_full().h_full().children(front));
-    if state.session.is_some() && state.unlocking.covers_page() {
-        let (width, height) = cx.window_size();
-        root = root.child(
-            lock_scene(width, height, &state.unlocking.pose())
-                .absolute(0.0, 0.0)
-                .on_press(|s: &mut State, tx: &mut Tx| {
-                    s.skip_unlocking(tx);
-                }),
-        );
+    stage = stage.child(el().key("front").absolute(0.0, 0.0).w_full().h_full().children(front));
+    if state.session.is_some() && state.unlocking.covers_page() && !layout::short() {
+        stage = stage.child(lock_scene(width, height, &state.unlocking.pose()).absolute(0.0, 0.0).on_press(
+            |s: &mut State, tx: &mut Tx| {
+                s.skip_unlocking(tx);
+            },
+        ));
+    }
+    let floating = layout::compact() && state.creates();
+    if floating {
+        let kind = if let Screen::Page(Page::Kind(kind)) = state.screen { Some(kind) } else { None };
+        stage = stage.child(entries::new_button(kind));
+    }
+    if let (true, Some(session), Screen::Page(page)) = (state.menu, &state.session, state.screen) {
+        stage = stage.child(menu(state, session, page));
     }
     if let (Some(dialog), Some(session)) = (&state.dialog, &state.session) {
-        root = root.child(dialogs::view(state, session, dialog));
+        stage = stage.child(dialogs::view(state, session, dialog));
     } else if let Some(notice) = &state.notice {
-        root = root.child(notice_bar(notice));
+        stage = stage.child(notice_bar(notice, floating));
     }
+    root = root.child(stage);
     root
+}
+
+fn top_bar(state: &State, page: Page) -> El {
+    let ink = theme::text_on_identity();
+    let entry = state.session.as_ref().and_then(|session| session.open.filter(|_| state.opened_alone()));
+    let inside = state.editor.active || entry.is_some();
+    let lead = if inside {
+        icon_button("leave", &icons::ARROW_LEFT, "Voltar", ink).on_press(|s: &mut State, tx: &mut Tx| {
+            s.back(tx);
+        })
+    } else {
+        icon_button("menu", &icons::LIST, "Abrir o menu", ink).on_press(|s: &mut State| s.menu = true)
+    };
+    let name = if state.editor.active { state.editor.title() } else { title(page) };
+    row()
+        .key("top-bar")
+        .w_full()
+        .h(56.0)
+        .px(4.0)
+        .gap(4.0)
+        .center_y()
+        .fill(theme::surface_navigation())
+        .child(lead)
+        .child(text(name).font(TITLE).color(ink).truncate())
+}
+
+fn menu(state: &State, session: &state::Session, page: Page) -> El {
+    let slide = Curve::tween(0.2, Easing::EASE_OUT);
+    el().key("menu-layer")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .fill(theme::overlay())
+        .transition(Transition::opacity())
+        .transition_motion(slide, slide)
+        .child(
+            el().key("menu-side")
+                .h_full()
+                .w_fit()
+                .modal_tx(true, |s: &mut State, _| s.menu = false)
+                .transition(Transition::offset(-288.0, 0.0))
+                .transition_motion(slide, slide)
+                .child(sidebar(state, session, page)),
+        )
 }
 
 /// Leaves to the right like a key pulled out, over the page that comes next.
@@ -211,34 +284,45 @@ fn dissolve_in(leave: f32, key: &str, content: El) -> El {
         .child(content)
 }
 
-fn notice_bar(notice: &state::Notice) -> El {
+fn notice_bar(notice: &state::Notice, above_button: bool) -> El {
     let (fill, ink) = if notice.error {
         (theme::pin_misaligned(), theme::text_on_pin())
     } else {
         (theme::action_on_identity(), theme::text_on_action_identity())
     };
-    row().key("notice-layer").pin_frac(Some(0.0), None, Some(0.0), Some(0.0)).pb(24.0).justify_center().child(
-        row()
-            .key("notice")
-            .max_w(720.0)
-            .pl(20.0)
-            .pr(8.0)
-            .pt(8.0)
-            .pb(8.0)
-            .gap(12.0)
-            .center_y()
-            .radius(theme::RADIUS_SURFACE)
-            .fill(fill)
-            .border(1.0, theme::border_on_identity())
-            .child(
-                text(notice.text.clone())
-                    .key("notice-text")
-                    .font(BODY)
-                    .color(ink)
-                    .wrap()
-                    .shrink()
-                    .live_region(if notice.error { rune::LiveRegion::Assertive } else { rune::LiveRegion::Polite }),
-            )
-            .child(icon_button("notice-close", &icons::X, "Fechar aviso", ink).on_press(|s: &mut State| s.notice = None)),
-    )
+    row()
+        .key("notice-layer")
+        .pin_frac(Some(0.0), None, Some(0.0), Some(0.0))
+        .px(layout::margin())
+        .pb(if above_button { layout::FLOATING_ROOM } else { 24.0 })
+        .justify_center()
+        .child(
+            row()
+                .key("notice")
+                .max_w(720.0)
+                .min_w(0.0)
+                .shrink()
+                .pl(20.0)
+                .pr(8.0)
+                .pt(8.0)
+                .pb(8.0)
+                .gap(12.0)
+                .center_y()
+                .radius(theme::RADIUS_SURFACE)
+                .fill(fill)
+                .border(1.0, theme::border_on_identity())
+                .child(
+                    text(notice.text.clone())
+                        .key("notice-text")
+                        .font(BODY)
+                        .color(ink)
+                        .wrap()
+                        .shrink()
+                        .live_region(if notice.error { rune::LiveRegion::Assertive } else { rune::LiveRegion::Polite }),
+                )
+                .child(
+                    icon_button("notice-close", &icons::X, "Fechar aviso", ink)
+                        .on_press(|s: &mut State| s.notice = None),
+                ),
+        )
 }

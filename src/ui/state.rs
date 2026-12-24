@@ -13,6 +13,7 @@ use super::dialog::Dialog;
 use super::editor::Editor;
 use super::files;
 use super::jobs::Jobs;
+use super::layout;
 use super::unlocking::Unlocking;
 use crate::core::crypto;
 use crate::core::generator::{self, Options};
@@ -53,6 +54,10 @@ pub struct State {
     pub form: Form,
     pub editor: Editor,
     pub dialog: Option<Dialog>,
+    /// The pages, over the current one when there is no room for the sidebar.
+    pub menu: bool,
+    /// A file window is open.
+    pub picking: bool,
     pub search: TextEdit,
     pub notice: Option<Notice>,
     pub busy: bool,
@@ -147,6 +152,8 @@ impl Default for State {
             form: Form::default(),
             editor: Editor::default(),
             dialog: None,
+            menu: false,
+            picking: false,
             search: line(),
             notice: None,
             busy: false,
@@ -179,8 +186,18 @@ impl State {
         State { settings, settings_path, app_folder, ..State::default() }
     }
 
+    /// Where a vault is, in words the user can act on: the app folder of Android is out of reach.
+    pub fn place(&self, path: &Path) -> String {
+        if self.app_folder.as_deref().is_some_and(|folder| path.starts_with(folder)) {
+            return "Neste aparelho".into();
+        }
+        super::format::short_path(path)
+    }
+
     pub fn save_settings(&mut self) {
-        let Some(path) = &self.settings_path else { return };
+        let Some(path) = &self.settings_path else {
+            return;
+        };
         if let Err(e) = self.settings.save(path) {
             self.fail(format!("Não foi possível guardar as preferências: {e}"));
         }
@@ -202,6 +219,7 @@ impl State {
         self.screen = screen;
         self.form = Form::default();
         self.dialog = None;
+        self.menu = false;
         self.notice = None;
         self.login_failed = false;
         self.refresh_login();
@@ -220,7 +238,8 @@ impl State {
 
     pub fn choose_vault(&mut self, path: &Path, tx: &mut Tx) {
         self.path = path.into();
-        let from_vaults = self.screen == Screen::Vaults && !self.still.get();
+        // The film moves the padlock from beside the list, where a phone has none.
+        let from_vaults = !layout::compact() && self.screen == Screen::Vaults && !self.still.get();
         self.show(Screen::Login);
         if from_vaults {
             self.unlocking = Unlocking::arriving_from_vaults();
@@ -259,7 +278,9 @@ impl State {
     }
 
     pub fn apply(&mut self, save: Vec<(Id, Item)>, delete: &[Id]) -> bool {
-        let Some(session) = &mut self.session else { return false };
+        let Some(session) = &mut self.session else {
+            return false;
+        };
         match session.apply(save, delete) {
             Ok(()) => true,
             Err(e) => {
@@ -270,8 +291,12 @@ impl State {
     }
 
     pub fn copy(&mut self, id: Id, tx: &mut Tx) {
-        let Some(session) = &mut self.session else { return };
-        let Some(entry) = session.entry(&id) else { return };
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        let Some(entry) = session.entry(&id) else {
+            return;
+        };
         let (secret, name) = match &entry.content {
             Content::Password { password, .. } | Content::Wifi { password, .. } => (password, "Senha copiada"),
             Content::Note { text } => (text, "Nota copiada"),
@@ -282,8 +307,12 @@ impl State {
     }
 
     pub fn copy_code(&mut self, id: Id, tx: &mut Tx) {
-        let Some(session) = &mut self.session else { return };
-        let Some(totp) = session.entry(&id).and_then(|entry| entry.content.totp()) else { return };
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        let Some(totp) = session.entry(&id).and_then(|entry| entry.content.totp()) else {
+            return;
+        };
         session.mark_used(id);
         self.copy_secret(totp.code(Timestamp::now().as_second()).to_string(), "Código copiado", tx);
     }
@@ -317,7 +346,9 @@ impl State {
     }
 
     pub fn trim(&mut self, length: usize) {
-        let Some(session) = &mut self.session else { return };
+        let Some(session) = &mut self.session else {
+            return;
+        };
         let length = length.clamp(generator::MIN_LENGTH, generator::MAX_LENGTH);
         if length == session.options.length {
             return;
@@ -330,7 +361,9 @@ impl State {
     }
 
     pub fn generate(&mut self) {
-        let Some(session) = &mut self.session else { return };
+        let Some(session) = &mut self.session else {
+            return;
+        };
         match generator::generate(&session.options) {
             Ok(password) => {
                 session.keep_generated(password);

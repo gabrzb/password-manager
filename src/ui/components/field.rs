@@ -1,4 +1,4 @@
-use rune::{Color, El, Icon, TextEdit, Tx, col, icon, row, text, text_input};
+use rune::{Align, Color, El, Icon, TextEdit, Tx, col, icon, row, text, text_input};
 
 use super::Side;
 use crate::ui::icons;
@@ -63,7 +63,12 @@ pub fn field(
         .grow(1.0)
         .on_submit(|s: &mut State, tx: &mut Tx| s.submit(tx))
         .on_edit(lens);
-    input = if edit.is_single_line() { input.single_line() } else { input.return_inserts_newline(true) };
+    input = if edit.is_single_line() {
+        // The whole box takes the tap, not only the line of text.
+        input.single_line().h_full().align_y(Align::Center)
+    } else {
+        input.return_inserts_newline(true)
+    };
     if edit.is_secure() {
         input = input.animate_edit_layout();
     }

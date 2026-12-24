@@ -4,8 +4,8 @@ use rune::{Color, El, FillRule, LineCap, LineJoin, Path, Shape, StrokeStyle, can
 
 use super::bite::Bite;
 use super::lock::{chance, wave};
-use crate::ui::theme;
 use crate::ui::unlocking::Pose;
+use crate::ui::{layout, theme};
 
 type Point = [f32; 2];
 
@@ -14,7 +14,6 @@ const LEFT: f32 = 0.36;
 const HALF: f32 = 0.33;
 /// Width of the list at the left of the padlock where vaults are chosen.
 pub const VAULT_SIDE: f32 = 540.0;
-pub const HEIGHT: f32 = 0.64;
 
 struct Pen {
     shape: Shape,
@@ -49,7 +48,9 @@ impl Pen {
     }
 
     fn pierced(&mut self, points: &[Point], hole: Option<&[Point]>, color: Color) {
-        let Some(hole) = hole else { return self.poly(points, color) };
+        let Some(hole) = hole else {
+            return self.poly(points, color);
+        };
         let mut path = self.path(points);
         for (k, point) in hole.iter().enumerate() {
             let point = self.at(*point);
@@ -340,7 +341,10 @@ fn mix(from: Color, to: Color, share: f32) -> Color {
 
 /// The padlock takes the whole key only once open, so it never tells how long the password is.
 pub fn lock_scene(width: f32, height: f32, pose: &Pose) -> El {
-    let art = (height * HEIGHT).round();
+    let art = (height * layout::lock_share()).round();
+    if art == 0.0 {
+        return el().size(width, height).fill(theme::surface_identity());
+    }
     let mut padlock = Padlock::new(width * LEFT, art, theme::metal(), theme::spring_line());
     if pose.away > 0.0 {
         let mut far = Padlock::on_secret(width - VAULT_SIDE, height);

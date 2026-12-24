@@ -2,7 +2,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use rune::{El, ScrollSpec, Tx, col, el, icon, row, text};
 
-use super::{actions, backdrop, bar, empty, gap, opened, setting};
+use super::{actions, backdrop, bar, empty, gap, opened, plain_area, setting, title_bar};
 use crate::core::vault::backup::{Backup, State as Copy};
 use crate::core::vault::retention::Keep;
 use crate::ui::components::{Side, Tone, button, closed_secret, disabled, filling_secret, name_side, search_field, segmented, split, stepper, switch};
@@ -12,9 +12,18 @@ use crate::ui::{format, icons};
 
 pub fn view(state: &State, session: &Session) -> El {
     if state.app_folder.is_some() {
-        let save = button(Tone::PrimaryOnSecret, "save-copy", Some(&icons::ARCHIVE), if session.backing_up { "Gravando" } else { "Salvar uma cópia" });
-        let save = if session.backing_up { disabled(save) } else { save.on_press(|s: &mut State, tx: &mut Tx| s.choose_copy_place(tx)) };
-        return col().h_full().child(bar(el(), [])).child(backdrop(empty(
+        let save = button(
+            Tone::PrimaryOnSecret,
+            "save-copy",
+            Some(&icons::ARCHIVE),
+            if session.backing_up { "Gravando" } else { "Salvar uma cópia" },
+        );
+        let save = if session.backing_up {
+            disabled(save)
+        } else {
+            save.on_press(|s: &mut State, tx: &mut Tx| s.choose_copy_place(tx))
+        };
+        return col().h_full().child(title_bar(el(), Vec::new())).child(plain_area(empty(
             &icons::ARCHIVE,
             theme::pin_setting(),
             "Cópia do cofre",
@@ -25,7 +34,7 @@ pub fn view(state: &State, session: &Session) -> El {
     let Some(folder) = state.backup_folder() else {
         let choose = button(Tone::PrimaryOnSecret, "choose", None, "Escolher pasta")
             .on_press(|s: &mut State, tx: &mut Tx| s.choose_backup_folder(false, tx));
-        return col().h_full().child(bar(el(), [])).child(backdrop(empty(
+        return col().h_full().child(title_bar(el(), Vec::new())).child(plain_area(empty(
             &icons::ARCHIVE,
             theme::pin_setting(),
             "Sem backup",

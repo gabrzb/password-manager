@@ -9,7 +9,8 @@ use zeroize::Zeroizing;
 
 use super::editor::Editor;
 use super::format;
-use super::state::{Page, Screen, State, fresh_id};
+use super::layout;
+use super::state::{Page, Screen, State, fresh_id, line};
 use crate::core::import::{self, Plan};
 use crate::core::keyfile;
 use crate::core::model::{Entry, Id, Item, Kind};
@@ -40,6 +41,7 @@ impl State {
     pub fn ask(&mut self, dialog: Dialog) {
         self.form = Default::default();
         self.notice = None;
+        self.menu = false;
         self.dialog = Some(dialog);
     }
 
@@ -53,6 +55,52 @@ impl State {
             return self.ask(Dialog::Discard(screen));
         }
         self.leave_to(screen, tx);
+    }
+
+    /// With one column, an open entry takes the place of the list it came from.
+    pub fn opened_alone(&self) -> bool {
+        let listed = matches!(self.screen, Screen::Page(Page::All | Page::Kind(_)))
+            || self.screen == Screen::Page(Page::Home) && !self.search.text.is_empty();
+        layout::compact() && listed && self.session.as_ref().is_some_and(|session| session.open.is_some())
+    }
+
+    /// The page shows a list that a new entry can join.
+    pub fn creates(&self) -> bool {
+        let choosing = self.session.as_ref().is_some_and(|session| session.selected.is_some());
+        matches!(self.screen, Screen::Page(Page::Home | Page::All | Page::Kind(_)))
+            && !self.editor.active
+            && !choosing
+            && !self.opened_alone()
+    }
+
+    /// One step out of where the user is. False when there is nowhere left to go.
+    pub fn back(&mut self, tx: &mut Tx) -> bool {
+        let alone = self.opened_alone();
+        match self.screen {
+            Screen::Vaults => return false,
+            Screen::Create | Screen::Login => self.show(Screen::Vaults),
+            Screen::Page(_) if self.editor.active => self.go(self.screen, tx),
+            Screen::Page(page) => {
+                let Some(session) = &mut self.session else {
+                    return false;
+                };
+                if alone {
+                    if let Some(id) = session.open {
+                        tx.scroll_center_in_instant("list", format!("entry-{}", format::hex(&id)));
+                    }
+                    session.close_entry();
+                } else if session.selected.is_some() {
+                    session.selected = None;
+                } else if !self.search.text.is_empty() {
+                    self.search = line();
+                } else if page != Page::Home {
+                    self.go(Screen::Page(Page::Home), tx);
+                } else {
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     fn leave_to(&mut self, screen: Screen, tx: &mut Tx) {
@@ -79,7 +127,9 @@ impl State {
         if self.busy {
             return;
         }
-        let Some(dialog) = self.dialog.take() else { return };
+        let Some(dialog) = self.dialog.take() else {
+            return;
+        };
         match dialog {
             Dialog::Discard(screen) => self.leave_to(screen, tx),
             Dialog::DeleteEntry(id) => {
@@ -119,7 +169,9 @@ impl State {
     }
 
     fn set_deleted(&mut self, id: Id, deleted: Option<i64>) -> bool {
-        let Some(entry) = self.session.as_ref().and_then(|session| session.entry(&id)) else { return false };
+        let Some(entry) = self.session.as_ref().and_then(|session| session.entry(&id)) else {
+            return false;
+        };
         let entry = Entry { deleted, ..entry.clone() };
         self.apply(vec![(id, Item::Entry(entry))], &[])
     }
@@ -149,7 +201,9 @@ impl State {
     }
 
     fn clear_history(&mut self, id: Id) {
-        let Some(entry) = self.session.as_ref().and_then(|session| session.entry(&id)) else { return };
+        let Some(entry) = self.session.as_ref().and_then(|session| session.entry(&id)) else {
+            return;
+        };
         let entry = Entry { history: Vec::new(), ..entry.clone() };
         if self.apply(vec![(id, Item::Entry(entry))], &[]) {
             self.tell("Senhas antigas apagadas");
@@ -191,7 +245,9 @@ impl State {
 
     pub fn move_selected(&mut self, folder: Option<Id>) {
         self.dialog = None;
-        let Some(ids) = self.session.as_mut().and_then(|session| session.selected.take()) else { return };
+        let Some(ids) = self.session.as_mut().and_then(|session| session.selected.take()) else {
+            return;
+        };
         self.move_entries(&ids, folder);
     }
 
@@ -244,7 +300,9 @@ impl State {
         let password = Zeroizing::new(self.form.password.text.clone());
         let path = self.path.clone();
         let chosen = self.form.key_file.clone();
-        let Some(vault) = self.session.as_ref().map(|session| session.vault.clone()) else { return };
+        let Some(vault) = self.session.as_ref().map(|session| session.vault.clone()) else {
+            return;
+        };
         self.dialog = Some(Dialog::Restore { backup: backup.clone(), needs_key_file });
         self.notice = None;
         self.busy = true;
@@ -290,7 +348,9 @@ impl State {
             self.dialog = Some(Dialog::DeleteVault);
             return self.fail("O nome digitado é diferente do nome do cofre");
         }
-        let Some(vault) = self.session.as_ref().map(|session| session.vault.clone()) else { return };
+        let Some(vault) = self.session.as_ref().map(|session| session.vault.clone()) else {
+            return;
+        };
         let path = self.path.clone();
         self.dialog = Some(Dialog::DeleteVault);
         self.notice = None;
@@ -319,15 +379,15 @@ impl State {
     }
 
     pub fn choose_csv(&mut self, tx: &mut Tx) {
-        let options = FileDialogOptions {
-            title: "Importar CSV".into(),
-            filters: vec![("Senhas em CSV".into(), vec!["csv".into()])],
-            ..Default::default()
-        };
-        tx.pick_file(options, |state: &mut State, result, _| match result {
-            Ok(Some(file)) => state.read_csv(file),
-            Ok(None) => {}
-            Err(e) => state.fail(format!("Não foi possível abrir a janela de arquivos: {e}")),
+        // Android gives CSV files another type than the one this filter asks for, and greys them out.
+        let filters =
+            if self.app_folder.is_some() { vec![] } else { vec![("Senhas em CSV".into(), vec!["csv".into()])] };
+        let options = FileDialogOptions { title: "Importar CSV".into(), filters, ..Default::default() };
+        self.picking = true;
+        tx.pick_file(options, |state: &mut State, result, _| {
+            if let Some(file) = state.picked(result) {
+                state.read_csv(file);
+            }
         });
     }
 
