@@ -153,7 +153,10 @@ pub fn is_strong(password: &str) -> bool {
 
 /// Whoever copies the vault can try passwords without limit, so its own password needs more.
 pub fn is_strong_master(password: &str) -> bool {
-    score(password) >= Score::Four
+    // zxcvbn takes each space or hyphen for a random character, even in a famous phrase.
+    let mut joined = Zeroizing::new(String::with_capacity(password.len()));
+    joined.extend(password.chars().filter(|c| c.is_alphanumeric()));
+    score(password) >= Score::Four && score(&joined) >= Score::Four
 }
 
 /// Whether the password is a widely used one, in English or Portuguese.
@@ -264,6 +267,7 @@ mod tests {
             "deusefiel", "batatinha123", "euteamo123", "felizaniversario", "senhadobanco",
             "FelizAniversario", "feliz aniversário", "f3l1z4n1v3rs4r10", "oirasrevinazilef", "eu te amo",
             "coração", "flamengo2024", "minhasenhaforte", "jesuscristo1", "maria e joão", "cachorro-quente",
+            "ventilador123", "paralelepípedo", "Ordem e Progresso", "eu-te-amo-muito", "nossa senhora aparecida", "otorrinolaringologista",
         ] {
             assert!(!is_strong_master(weak), "{weak}");
         }
