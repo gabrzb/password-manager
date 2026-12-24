@@ -8,16 +8,21 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 use std::{fmt, io};
 
+use rusqlite::config::DbConfig;
 use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior, params};
+use sha2::{Digest, Sha256};
 
 use crate::core::crypto::{self, Cost, Key, SALT_LEN};
 use crate::core::model::{Id, Item};
 
 /// "Lacr" in ASCII.
 const APPLICATION_ID: i32 = 0x4C61_6372;
-const FORMAT: i32 = 1;
+/// Formats 1 and 2 had no manifest. Such a vault is upgraded the first time it opens.
+const OLD_FORMAT: i32 = 1;
+const OLD_FORMAT_WITH_KEY_FILE: i32 = 2;
+const FORMAT: i32 = 3;
 /// The same file, opened with a key file besides the password.
-const FORMAT_WITH_KEY_FILE: i32 = 2;
+const FORMAT_WITH_KEY_FILE: i32 = 4;
 
 #[derive(Debug)]
 pub enum Error {
@@ -28,6 +33,8 @@ pub enum Error {
     NotAVault,
     NewerFormat,
     ChangedOutside,
+    /// Items were removed, added or rolled back by something other than Lacre.
+    Tampered,
     OtherVault,
     BadCopy,
     NeedsKeyFile,
@@ -45,6 +52,7 @@ impl fmt::Display for Error {
             Error::NotAVault => f.write_str("Este arquivo não é um cofre do Lacre"),
             Error::NewerFormat => f.write_str("Este cofre foi criado por uma versão mais nova do Lacre"),
             Error::ChangedOutside => f.write_str("O arquivo mudou fora do Lacre. Abra o cofre de novo"),
+            Error::Tampered => f.write_str("Registros deste cofre foram apagados ou trocados fora do Lacre. Abra um backup"),
             Error::OtherVault => f.write_str("Este backup é de outro cofre"),
             Error::BadCopy => f.write_str("A cópia saiu diferente do cofre e foi descartada"),
             Error::NeedsKeyFile => f.write_str("Este cofre também pede o arquivo-chave. Escolha o arquivo"),
@@ -145,7 +153,9 @@ impl Vault {
              ) STRICT;
              CREATE TABLE items (id BLOB PRIMARY KEY, data BLOB NOT NULL) STRICT, WITHOUT ROWID;",
         )?;
-        store_key(&tx, &crypto::random_bytes()?, &key, password, None, cost)?;
+        let vault_id = crypto::random_bytes()?;
+        store_key(&tx, &vault_id, &key, password, None, cost)?;
+        seal(&tx, &vault_id, &key)?;
         tx.commit()?;
         Ok(Vault { connection, key, key_file: None, fingerprint: Fingerprint::of(path)?, path: path.into() })
     }
@@ -166,7 +176,13 @@ impl Vault {
         let meta = Meta::read(&connection)?;
         let key = meta.unlock(password, key_file.as_ref())?;
         let key_file = key_file.filter(|_| meta.needs_key_file);
-        Ok(Vault { connection, key, key_file, path: path.into(), fingerprint })
+        let mut vault = Vault { connection, key, key_file, path: path.into(), fingerprint };
+        if !meta.has_manifest {
+            // A new data key, so rows from copies in the old format cannot be mixed in. When it
+            // fails, as on a read-only disk, the vault still opens and the next opening tries again.
+            let _ = vault.rekey(password, password, vault.key_file.clone(), meta.cost);
+        }
+        Ok(vault)
     }
 
     pub fn key_file(&self) -> Option<&Key> {
@@ -182,12 +198,18 @@ impl Vault {
     pub fn apply(&mut self, save: &[(Id, Item)], delete: &[Id]) -> Result<(), Error> {
         let tx = self.connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         self.fingerprint.check(&self.path)?;
+        let meta = Meta::read(&tx)?;
+        // Sealing what is there now must not approve someone else's change.
+        meta.check_manifest(&tx, &self.key, digest(&tx)?)?;
         for (id, item) in save {
             let data = crypto::encrypt(&self.key, &item_context(id), &item.to_bytes())?;
             tx.execute("INSERT OR REPLACE INTO items (id, data) VALUES (?1, ?2)", params![id, data])?;
         }
         for id in delete {
             tx.execute("DELETE FROM items WHERE id = ?1", [id])?;
+        }
+        if meta.has_manifest {
+            seal(&tx, &meta.vault_id, &self.key)?;
         }
         tx.commit()?;
         self.fingerprint = Fingerprint::of(&self.path)?;
@@ -223,6 +245,7 @@ impl Vault {
             tx.execute("UPDATE items SET data = ?2 WHERE id = ?1", params![id, data])?;
         }
         store_key(&tx, &meta.vault_id, &key, new, key_file.as_ref(), cost)?;
+        seal(&tx, &meta.vault_id, &key)?;
         tx.commit()?;
         self.key = key;
         self.key_file = key_file;
@@ -236,6 +259,8 @@ fn connect(path: &Path) -> Result<Connection, Error> {
         path,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
+    // A trigger planted in the file could undo or change what is being saved.
+    connection.set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER, false)?;
     // No WAL: synced folders need the vault in a single file.
     connection.execute_batch(
         "PRAGMA trusted_schema = OFF; PRAGMA secure_delete = ON; PRAGMA synchronous = EXTRA;",
@@ -258,6 +283,7 @@ fn check_integrity(connection: &Connection) -> Result<(), Error> {
 /// The unencrypted header. Two files with equal headers share the same data key.
 #[derive(PartialEq)]
 struct Meta {
+    has_manifest: bool,
     needs_key_file: bool,
     vault_id: Id,
     salt: [u8; SALT_LEN],
@@ -272,14 +298,17 @@ impl Meta {
             return Err(Error::NotAVault);
         }
         let format: i32 = connection.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        let needs_key_file = match format {
-            FORMAT => false,
-            FORMAT_WITH_KEY_FILE => true,
+        let (has_manifest, needs_key_file) = match format {
+            OLD_FORMAT => (false, false),
+            OLD_FORMAT_WITH_KEY_FILE => (false, true),
+            FORMAT => (true, false),
+            FORMAT_WITH_KEY_FILE => (true, true),
             _ => return Err(Error::NewerFormat),
         };
         let sql = "SELECT vault_id, salt, memory_kib, passes, lanes, key FROM meta";
         Ok(connection.query_row(sql, [], |r| {
             Ok(Meta {
+                has_manifest,
                 needs_key_file,
                 vault_id: r.get(0)?,
                 salt: r.get(1)?,
@@ -295,7 +324,25 @@ impl Meta {
             return Err(Error::NeedsKeyFile);
         }
         let master = crypto::derive_key(password, &self.salt, self.cost, key_file)?;
-        Ok(Key::from_slice(&crypto::decrypt(&master, &key_context(&self.vault_id), &self.key)?)?)
+        Ok(Key::from_slice(&crypto::decrypt(&master, &self.key_context(), &self.key)?)?)
+    }
+
+    /// Differs by format: a vault cannot be passed off as an old one to skip its manifest.
+    fn key_context(&self) -> Vec<u8> {
+        if self.has_manifest { key_context(&self.vault_id) } else { [b"lacre/1/key/", &self.vault_id[..]].concat() }
+    }
+
+    fn check_manifest(&self, connection: &Connection, key: &Key, found: [u8; 32]) -> Result<(), Error> {
+        if !self.has_manifest {
+            return Ok(());
+        }
+        let sealed: Vec<u8> = connection
+            .query_row("SELECT data FROM manifest", [], |r| r.get(0))
+            .map_err(|_| Error::Tampered)?;
+        match crypto::decrypt(key, &manifest_context(&self.vault_id), &sealed) {
+            Ok(expected) if **expected == found => Ok(()),
+            _ => Err(Error::Tampered),
+        }
     }
 }
 
@@ -319,6 +366,34 @@ fn store_key(
     Ok(())
 }
 
+/// Authenticates the whole set of items: each one alone cannot tell that another is gone or old.
+fn seal(tx: &Transaction, vault_id: &Id, key: &Key) -> Result<(), Error> {
+    let data = crypto::encrypt(key, &manifest_context(vault_id), &digest(tx)?)?;
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS manifest (id INTEGER PRIMARY KEY CHECK (id = 1), data BLOB NOT NULL) STRICT",
+    )?;
+    tx.execute("INSERT OR REPLACE INTO manifest (id, data) VALUES (1, ?1)", [data])?;
+    Ok(())
+}
+
+const ITEMS: &str = "SELECT id, data FROM items ORDER BY id";
+
+fn digest(connection: &Connection) -> Result<[u8; 32], Error> {
+    let mut hash = Sha256::new();
+    let mut query = connection.prepare(ITEMS)?;
+    let mut rows = query.query([])?;
+    while let Some(row) = rows.next()? {
+        add_to_digest(&mut hash, &row.get(0)?, row.get_ref(1)?.as_blob().map_err(rusqlite::Error::from)?);
+    }
+    Ok(hash.finalize().into())
+}
+
+fn add_to_digest(hash: &mut Sha256, id: &Id, data: &[u8]) {
+    hash.update(id);
+    hash.update((data.len() as u64).to_le_bytes());
+    hash.update(data);
+}
+
 fn read_items(connection: &Connection, key: &Key) -> Result<Vec<(Id, Item)>, Error> {
     read_items_with(connection, key, |_| {})
 }
@@ -329,21 +404,30 @@ fn read_items_with(
     key: &Key,
     mut each: impl FnMut(usize),
 ) -> Result<Vec<(Id, Item)>, Error> {
-    let mut query = connection.prepare("SELECT id, data FROM items")?;
+    // Another program saving between the two reads would look like tampering.
+    let tx = connection.unchecked_transaction()?;
+    let mut hash = Sha256::new();
+    let mut query = tx.prepare(ITEMS)?;
     let mut rows = query.query([])?;
     let mut items = Vec::new();
     while let Some(row) = rows.next()? {
         let id: Id = row.get(0)?;
         let data: Vec<u8> = row.get(1)?;
+        add_to_digest(&mut hash, &id, &data);
         let plain = crypto::decrypt(key, &item_context(&id), &data)?;
         items.push((id, Item::from_bytes(&plain).map_err(|_| crypto::Error::Unopened)?));
         each(items.len());
     }
+    Meta::read(&tx)?.check_manifest(&tx, key, hash.finalize().into())?;
     Ok(items)
 }
 
 fn key_context(vault_id: &Id) -> Vec<u8> {
-    [b"lacre/1/key/", &vault_id[..]].concat()
+    [b"lacre/2/key/", &vault_id[..]].concat()
+}
+
+fn manifest_context(vault_id: &Id) -> Vec<u8> {
+    [b"lacre/2/manifest/", &vault_id[..]].concat()
 }
 
 /// Binds data to its id, so swapping two rows is detected.
@@ -423,9 +507,9 @@ mod tests {
 
         fs::remove_file(&path).unwrap();
         Vault::create_with(&path, PASSWORD, LIGHT).unwrap();
-        tamper(&path, "PRAGMA user_version = 2");
+        tamper(&path, "PRAGMA user_version = 4");
         assert!(matches!(Vault::open(&path, PASSWORD), Err(Error::NeedsKeyFile)));
-        tamper(&path, "PRAGMA user_version = 3");
+        tamper(&path, "PRAGMA user_version = 5");
         assert!(matches!(Vault::open(&path, PASSWORD), Err(Error::NewerFormat)));
     }
 
@@ -457,6 +541,104 @@ mod tests {
             let vault = Vault::open(&dir.vault(), PASSWORD).unwrap();
             assert!(matches!(vault.items(), Err(Error::Crypto(crypto::Error::Unopened))));
         }
+    }
+
+    #[test]
+    fn detects_removed_rolled_back_and_added_items() {
+        let dir = TempDir::new();
+        let (a, b) = ([1; 16], [2; 16]);
+        let mut vault = Vault::create_with(&dir.vault(), PASSWORD, LIGHT).unwrap();
+        vault.apply(&[(a, login("A", "old")), (b, login("B", "two"))], &[]).unwrap();
+        let old = dir.0.join("old");
+        fs::copy(dir.vault(), &old).unwrap();
+        vault.apply(&[(a, login("A", "new"))], &[b]).unwrap();
+        vault.apply(&[(b, login("B", "two"))], &[]).unwrap();
+        drop(vault);
+        let good = fs::read(dir.vault()).unwrap();
+        let from_old = format!("ATTACH '{}' AS old;", old.display());
+        for sql in [
+            "DELETE FROM items WHERE id = x'01010101010101010101010101010101'",
+            "DELETE FROM items",
+            &format!("{from_old} REPLACE INTO items SELECT * FROM old.items WHERE id = x'01010101010101010101010101010101'"),
+            &format!("{from_old} REPLACE INTO manifest SELECT * FROM old.manifest"),
+            "DELETE FROM manifest",
+            "DROP TABLE manifest",
+        ] {
+            fs::write(dir.vault(), &good).unwrap();
+            tamper(&dir.vault(), sql);
+            let mut vault = Vault::open(&dir.vault(), PASSWORD).unwrap();
+            assert!(matches!(vault.items(), Err(Error::Tampered)), "{sql}");
+            // Saving must not turn the altered set into the approved one.
+            assert!(matches!(vault.apply(&[([3; 16], login("C", "three"))], &[]), Err(Error::Tampered)), "{sql}");
+            assert!(vault.rekey(PASSWORD, OTHER, None, LIGHT).is_err(), "{sql}");
+        }
+        for version in [1, 2] {
+            fs::write(dir.vault(), &good).unwrap();
+            tamper(&dir.vault(), &format!("DROP TABLE manifest; PRAGMA user_version = {version}"));
+            assert!(Vault::open_with(&dir.vault(), PASSWORD, Some(Key::random().unwrap())).is_err());
+        }
+        fs::write(dir.vault(), &good).unwrap();
+        assert_eq!(Vault::open(&dir.vault(), PASSWORD).unwrap().items().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_planted_trigger_never_runs() {
+        let dir = TempDir::new();
+        let mut vault = Vault::create_with(&dir.vault(), PASSWORD, LIGHT).unwrap();
+        vault.apply(&[([1; 16], login("A", "one"))], &[]).unwrap();
+        drop(vault);
+        tamper(&dir.vault(), "CREATE TRIGGER t AFTER INSERT ON items BEGIN DELETE FROM items WHERE id <> new.id; END");
+        let mut vault = Vault::open(&dir.vault(), PASSWORD).unwrap();
+        vault.apply(&[([2; 16], login("B", "two"))], &[]).unwrap();
+        assert_eq!(vault.items().unwrap().len(), 2);
+    }
+
+    /// Rewrites a vault the way version 0.1.0 did, before the manifest.
+    fn make_old(path: &Path, key_file: Option<Key>) {
+        let vault = Vault::open_with(path, PASSWORD, key_file.clone()).unwrap();
+        let old = Meta { has_manifest: false, ..Meta::read(&vault.connection).unwrap() };
+        let master = crypto::derive_key(PASSWORD, &old.salt, old.cost, key_file.as_ref()).unwrap();
+        let sealed = crypto::encrypt(&master, &old.key_context(), vault.key.as_bytes()).unwrap();
+        vault.connection.execute("UPDATE meta SET key = ?1", [sealed]).unwrap();
+        let format = if old.needs_key_file { 2 } else { 1 };
+        vault.connection.execute_batch(&format!("DROP TABLE manifest; PRAGMA user_version = {format}")).unwrap();
+    }
+
+    #[test]
+    fn an_old_vault_gains_a_manifest_when_it_opens() {
+        let dir = TempDir::new();
+        let path = dir.vault();
+        let mut vault = Vault::create_with(&path, PASSWORD, LIGHT).unwrap();
+        vault.apply(&[(new_id(), login("A", "one"))], &[]).unwrap();
+        let items = sorted(&vault);
+        for key_file in [None, Some(Key::random().unwrap())] {
+            let mut vault = Vault::open(&path, PASSWORD).unwrap();
+            vault.set_key_file(PASSWORD, key_file.clone()).unwrap();
+            drop(vault);
+            make_old(&path, key_file.clone());
+            let version = || -> i32 {
+                Connection::open(&path).unwrap().pragma_query_value(None, "user_version", |r| r.get(0)).unwrap()
+            };
+            assert!(version() < FORMAT);
+            assert!(Vault::open_with(&path, OTHER, key_file.clone()).is_err());
+            assert!(version() < FORMAT);
+            assert!(sorted(&Vault::open_with(&path, PASSWORD, key_file.clone()).unwrap()) == items);
+            assert!(version() >= FORMAT);
+            assert!(sorted(&Vault::open_with(&path, PASSWORD, key_file).unwrap()) == items);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_old_vault_on_a_read_only_disk_still_opens() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::new();
+        let mut vault = Vault::create_with(&dir.vault(), PASSWORD, LIGHT).unwrap();
+        vault.apply(&[(new_id(), login("A", "one"))], &[]).unwrap();
+        drop(vault);
+        make_old(&dir.vault(), None);
+        fs::set_permissions(dir.vault(), fs::Permissions::from_mode(0o400)).unwrap();
+        assert_eq!(Vault::open(&dir.vault(), PASSWORD).unwrap().items().unwrap().len(), 1);
     }
 
     #[test]
