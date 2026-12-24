@@ -52,6 +52,8 @@ pub struct State {
     pub search: TextEdit,
     pub notice: Option<Notice>,
     pub busy: bool,
+    /// Grows with each screen shown, so a late answer knows it is no longer wanted.
+    pub visit: u64,
     pub login_failed: bool,
     /// Whether the vault on the login screen asks for a key file.
     pub needs_key_file: bool,
@@ -148,6 +150,7 @@ impl Default for State {
             search: line(),
             notice: None,
             busy: false,
+            visit: 0,
             login_failed: false,
             needs_key_file: false,
             failures: 0,
@@ -190,6 +193,7 @@ impl State {
 
     pub fn show(&mut self, screen: Screen) {
         self.busy = false;
+        self.visit += 1;
         self.opening = None;
         self.screen = screen;
         self.form = Form::default();
