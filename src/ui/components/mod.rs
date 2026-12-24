@@ -1,3 +1,4 @@
+mod bite;
 mod button;
 mod dial;
 mod field;
@@ -14,7 +15,7 @@ pub use button::{Tone, button, disabled, icon_button};
 pub use dial::dial;
 pub use field::{field, labeled, search_field};
 pub use lock::{Pin, TYPED, lock_row};
-pub use lock_scene::{HEIGHT as LOCK_HEIGHT, lock_scene, padlock};
+pub use lock_scene::{HEIGHT as LOCK_HEIGHT, VAULT_SIDE, lock_scene, padlock};
 pub use logo::logo;
 pub use ring::{key_link, key_on_ring, key_ring};
 pub use secret::{closed_secret, filling_secret, large_secret};

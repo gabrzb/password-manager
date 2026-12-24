@@ -214,6 +214,7 @@ impl State {
     pub fn computer_locked(&mut self, tx: &mut Tx) {
         if self.session.is_some() {
             self.lock(tx);
+            self.unlocking = Unlocking::default();
         } else if self.busy {
             self.show(if self.screen == Screen::Create { Screen::Vaults } else { self.screen });
         }
@@ -245,6 +246,10 @@ impl State {
         self.busy = false;
         tx.clear_secret_clipboard();
         self.show(Screen::Login);
+        if !self.still.get() {
+            self.unlocking = Unlocking::closing();
+            tx.wake_after(Duration::ZERO);
+        }
         tx.focus_when_shown("password", false);
     }
 

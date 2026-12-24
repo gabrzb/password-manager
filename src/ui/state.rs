@@ -214,7 +214,12 @@ impl State {
 
     pub fn choose_vault(&mut self, path: &Path, tx: &mut Tx) {
         self.path = path.into();
+        let from_vaults = self.screen == Screen::Vaults && !self.still.get();
         self.show(Screen::Login);
+        if from_vaults {
+            self.unlocking = Unlocking::arriving_from_vaults();
+            tx.wake_after(Duration::ZERO);
+        }
         tx.focus("password", false);
     }
 

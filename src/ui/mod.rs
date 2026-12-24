@@ -130,12 +130,9 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
             s.touch();
             tx.live_only();
         })
-        .child(match (state.screen, &state.session) {
-            (Screen::Create, _) => dissolve("create-screen", create::view(state, cx)),
-            (Screen::Login, _) => {
-                let leave = if state.opening.is_some() { 0.001 } else { DISSOLVE };
-                dissolve_in(leave, "login-screen", login::view(state, cx))
-            }
+        .child(el().key("back").absolute(0.0, 0.0).w_full().h_full().children(match (state.screen, &state.session) {
+            (Screen::Create, _) => Some(dissolve("create-screen", create::view(state, cx))),
+            (Screen::Login, _) => None,
             (Screen::Page(page), Some(session)) => {
                 let content = if state.editor.active {
                     editor_screen::view(state, session)
@@ -153,16 +150,22 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
                         Page::Preferences => preferences::view(state),
                     }
                 };
-                let shown = dissolve(&format!("{page:?}-{}", state.editor.active), content);
+                let shown = pull_out(&format!("{page:?}-{}", state.editor.active), cx.window_size().0 - 240.0, content);
                 let page = row()
                     .w_full()
                     .h_full()
                     .child(sidebar(state, session, page))
-                    .child(col().key("page").role("main").grow(1.0).min_w(0.0).h_full().child(shown));
-                dissolve("vault-screen", page)
+                    .child(col().key("page").role("main").grow(1.0).min_w(0.0).h_full().clip_soft(0.0).child(shown));
+                Some(dissolve("vault-screen", page))
             }
-            _ => dissolve("vaults-screen", vaults::view(state, cx)),
-        });
+            _ => Some(dissolve_in(0.001, "vaults-screen", vaults::view(state, cx))),
+        }));
+    // Its own layer: a screen on its way out paints over what comes after it in the same layer.
+    let front = (state.screen == Screen::Login).then(|| {
+        let leave = if state.opening.is_some() { 0.001 } else { DISSOLVE };
+        dissolve_in(leave, "login-screen", login::view(state, cx))
+    });
+    root = root.child(el().key("front").absolute(0.0, 0.0).w_full().h_full().children(front));
     if state.session.is_some() && state.unlocking.covers_page() {
         let (width, height) = cx.window_size();
         root = root.child(
@@ -179,6 +182,17 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         root = root.child(notice_bar(notice));
     }
     root
+}
+
+/// Leaves to the right like a key pulled out, over the page that comes next.
+fn pull_out(key: &str, width: f32, content: El) -> El {
+    col()
+        .key(key)
+        .w_full()
+        .h_full()
+        .transition(Transition::asymmetric(Transition::opacity(), Transition::offset(width, 0.0).fade_last(0.01)))
+        .transition_motion(Curve::tween(0.001, Easing::LINEAR), Curve::tween(0.26, Easing::EASE_IN_OUT))
+        .child(content)
 }
 
 fn dissolve(key: &str, content: El) -> El {

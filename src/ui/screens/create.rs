@@ -1,11 +1,9 @@
 use rune::{Cx, El, Tx, col, el, row, text};
 
 use crate::core::crypto;
-use crate::ui::components::{Side, Tone, button, disabled, field, labeled, padlock, switch};
+use crate::ui::components::{Side, Tone, VAULT_SIDE, button, disabled, field, labeled, padlock, switch};
 use crate::ui::state::{Screen, State};
 use crate::ui::theme::{self, BODY, DISPLAY};
-
-const SIDE: f32 = 540.0;
 
 pub fn view(state: &State, cx: &mut Cx<State>) -> El {
     let (width, height) = cx.window_size();
@@ -26,7 +24,7 @@ pub fn view(state: &State, cx: &mut Cx<State>) -> El {
     };
     let left = col()
         .key("create-side")
-        .w(SIDE)
+        .w(VAULT_SIDE)
         .h_full()
         .px(48.0)
         .gap(16.0)
@@ -82,6 +80,6 @@ pub fn view(state: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .clip_soft(0.0)
         .fill(theme::surface_secret())
-        .child(padlock(width - SIDE, height, true).absolute(SIDE, 0.0))
+        .child(padlock(width - VAULT_SIDE, height, true).absolute(VAULT_SIDE, 0.0))
         .child(left)
 }

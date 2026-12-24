@@ -1,11 +1,9 @@
 use rune::{Cx, El, ScrollSpec, Tx, col, el, row, text};
 
-use crate::ui::components::{Tone, button, logo, padlock};
+use crate::ui::components::{Tone, VAULT_SIDE, button, logo, padlock};
 use crate::ui::format;
 use crate::ui::state::{Screen, State};
 use crate::ui::theme::{self, BODY, DISPLAY, TITLE};
-
-const SIDE: f32 = 540.0;
 
 pub fn view(state: &State, cx: &mut Cx<State>) -> El {
     let (width, height) = cx.window_size();
@@ -49,7 +47,7 @@ pub fn view(state: &State, cx: &mut Cx<State>) -> El {
     let first = state.settings.vaults.is_empty();
     let left = col()
         .key("vault-side")
-        .w(SIDE)
+        .w(VAULT_SIDE)
         .h_full()
         .pt(40.0)
         .pb(40.0)
@@ -88,6 +86,6 @@ pub fn view(state: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .clip_soft(0.0)
         .fill(theme::surface_secret())
-        .child(padlock(width - SIDE, height, first).absolute(SIDE, 0.0))
+        .child(padlock(width - VAULT_SIDE, height, first).absolute(VAULT_SIDE, 0.0))
         .child(left)
 }

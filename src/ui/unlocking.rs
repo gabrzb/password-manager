@@ -15,6 +15,14 @@ const WITHDRAW: (f64, f64) = (0.62, 0.86);
 const PARTS: f64 = 0.76;
 const PARTED: f64 = 1.3;
 const ARRIVE: (f64, f64) = (0.98, 1.7);
+
+const MEETS: (f64, f64) = (0.0, 0.42);
+const SWINGS_BACK: (f64, f64) = (0.34, 0.62);
+const CLICKS: (f64, f64) = (0.6, 0.72);
+const TURNS_BACK: (f64, f64) = (0.72, 0.96);
+const LOOSENS: (f64, f64) = (0.94, 1.12);
+/// The same for every vault, so closing never tells how long the password is.
+const CLOSING_TEETH: usize = 8;
 const LONGEST_STEP: f64 = 1.0 / 20.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -22,6 +30,8 @@ enum Phase {
     Typing,
     Refused { since: f64, teeth: usize },
     Open { since: f64, teeth: usize },
+    Closing { since: f64 },
+    Arriving { since: f64 },
 }
 
 /// Everything the login lock shows at one instant.
@@ -40,6 +50,8 @@ pub struct Pose {
     pub withdrawn: f32,
     /// The halves of the lock slide off the page behind it.
     pub apart: f32,
+    /// How far the padlock is from its place here to its place in the list of vaults.
+    pub away: f32,
 }
 
 pub struct Unlocking {
@@ -66,6 +78,16 @@ fn smooth(p: f32) -> f32 {
 }
 
 impl Unlocking {
+    /// Starts from the open lock, with the vault behind it.
+    pub fn closing() -> Self {
+        Unlocking { phase: Phase::Closing { since: 0.0 }, key: CLOSING_TEETH as f32, ..Unlocking::default() }
+    }
+
+    /// Starts from the padlock of the list of vaults.
+    pub fn arriving_from_vaults() -> Self {
+        Unlocking { phase: Phase::Arriving { since: 0.0 }, ..Unlocking::default() }
+    }
+
     pub fn refuse(&mut self, teeth: usize) {
         self.phase = Phase::Refused { since: self.now, teeth };
     }
@@ -109,10 +131,19 @@ impl Unlocking {
         {
             self.phase = Phase::Typing;
         }
+        let over = match self.phase {
+            Phase::Closing { since } => now - since >= LOOSENS.1,
+            Phase::Arriving { since } => now - since >= MEETS.1,
+            _ => false,
+        };
+        if over || (matches!(self.phase, Phase::Closing { .. } | Phase::Arriving { .. }) && (still || typed > 0)) {
+            self.phase = Phase::Typing;
+        }
         let (target, spring) = match self.phase {
             Phase::Refused { since, teeth } if now - since < HELD => (teeth, PUSH),
             Phase::Refused { .. } if typed == 0 => (0, EJECT),
             Phase::Open { teeth, .. } => (teeth, PUSH),
+            Phase::Closing { .. } => (CLOSING_TEETH, PUSH),
             _ => (typed, PUSH),
         };
         let target = target as f32;
@@ -135,9 +166,24 @@ impl Unlocking {
             swing: 0.0,
             withdrawn: 0.0,
             apart: 0.0,
+            away: 0.0,
         };
         match self.phase {
             Phase::Typing => {}
+            Phase::Closing { since } => {
+                let t = self.now - since;
+                let back = |span| 1.0 - smooth(part(t, span));
+                pose.teeth = Some(CLOSING_TEETH);
+                pose.apart = back(MEETS);
+                pose.swing = back(SWINGS_BACK);
+                pose.pop = back(CLICKS);
+                pose.turn = back(TURNS_BACK) * std::f32::consts::FRAC_PI_2;
+                pose.aligned = back(LOOSENS);
+            }
+            Phase::Arriving { since } => {
+                pose.apart = 1.0 - smooth(part(self.now - since, MEETS));
+                pose.away = pose.apart;
+            }
             Phase::Refused { since, .. } => {
                 let t = self.now - since;
                 let held = part(t, (0.0, HELD));
@@ -216,6 +262,23 @@ mod tests {
         run(&mut lock, 3.1, 0.3, 0);
         assert_eq!(lock.pose(), Unlocking::default().pose(), "the length of the password is forgotten");
         assert!(!lock.step(3.5, 0, false));
+    }
+
+    #[test]
+    fn closing_goes_back_to_the_empty_lock_and_typing_cuts_it_short() {
+        let mut lock = Unlocking::closing();
+        assert_eq!((lock.pose().apart, lock.pose().swing), (1.0, 1.0));
+        let film = run(&mut lock, 0.0, 3.0, 0);
+        let parts = |pose: &Pose| [pose.apart, pose.swing, pose.pop, pose.turn, pose.aligned];
+        assert!(film.windows(2).all(|two| parts(&two[0]).iter().zip(parts(&two[1])).all(|(a, b)| *a >= b)));
+        assert_eq!(lock.pose(), Unlocking::default().pose());
+        assert!(!lock.step(3.1, 0, false));
+
+        for mut lock in [Unlocking::closing(), Unlocking::arriving_from_vaults()] {
+            run(&mut lock, 0.0, 0.1, 0);
+            lock.step(0.12, 1, false);
+            assert_eq!((lock.pose().apart, lock.pose().turn, lock.pose().away), (0.0, 0.0, 0.0));
+        }
     }
 
     #[test]

@@ -1,7 +1,8 @@
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::TAU;
 
-use rune::{Color, El, LineCap, LineJoin, Path, Shape, Spring, StrokeStyle, canvas, el};
+use rune::{Color, El, LineCap, Path, Shape, Spring, canvas, el};
 
+use super::bite::Bite;
 use crate::ui::theme;
 
 pub const TYPED: Spring = Spring::new(0.276, 0.34);
@@ -9,11 +10,6 @@ pub const TYPED: Spring = Spring::new(0.276, 0.34);
 pub(super) fn chance(k: usize, seed: f32) -> f32 {
     let s = ((k + 1) as f32 * 127.1 + seed * 311.7).sin() * 43_758.547;
     s - s.floor()
-}
-
-fn soft(shape: Shape, path: &Path, round: f32, color: Color) -> Shape {
-    let style = StrokeStyle::new().with_join(LineJoin::Round);
-    shape.fill_path(path, color).stroke_path_styled(path, round * 2.0, &style, color)
 }
 
 pub(super) fn wave(shape: Shape, [x, y, width, height]: [f32; 4], turns: f32, stroke: f32, color: Color) -> Shape {
@@ -27,26 +23,9 @@ pub(super) fn wave(shape: Shape, [x, y, width, height]: [f32; 4], turns: f32, st
     shape.stroke_path(&path, stroke, LineCap::Round, color)
 }
 
-fn notch(edge: &mut Vec<[f32; 2]>, center: f32, top: f32, reach: f32, depth: f32) {
-    let curve = depth.min(reach);
-    edge.push([center - reach, top]);
-    for q in 0..=12 {
-        let angle = PI * q as f32 / 12.0;
-        edge.push([center - reach * angle.cos(), top + depth - curve + curve * angle.sin()]);
-    }
-    edge.push([center + reach, top]);
-}
-
 pub struct Pin {
     pub color: Color,
     pub misaligned: bool,
-}
-
-/// Height of a line that runs left to right, or None outside it.
-fn height_at(line: &[[f32; 2]], x: f32) -> Option<f32> {
-    let next = line.iter().position(|point| point[0] > x)?;
-    let ([x0, y0], [x1, y1]) = (*line.get(next.checked_sub(1)?)?, line[next]);
-    Some(y0 + (y1 - y0) * (x - x0) / (x1 - x0))
 }
 
 /// `away` pulls the key out to the right, from 0 in place to 1 out of sight.
@@ -70,15 +49,13 @@ pub fn lock_row(width: f32, height: f32, pins: &[Pin], away: f32) -> El {
         cuts.push(if one.misaligned { blade * 0.02 } else { level as f32 / 6.0 * blade * 0.5 });
     }
 
-    let round = blade * 0.08;
-    let (top, bottom) = (key_top + round, key_top + blade - round);
-    let mut edge = vec![[MARGIN, top + blade * 0.4], [start - (pitch * 0.1).min(blade * 0.2), top]];
-    for (k, cut) in cuts.iter().enumerate() {
-        let center = start + (k as f32 + 0.5) * pitch;
-        notch(&mut edge, center, top, pin / 2.0 + round + pitch * 0.06, *cut);
-    }
+    let place = |tooth: f32| start + (tooth + 0.5) * pitch;
+    let tooth = |x: f32| (x - start) / pitch - 0.5;
+    let bite = Bite::new(cuts, blade * 0.5, (pin * 2.2 / pitch).min(1.0), [[tooth(MARGIN), blade * 0.62], [tooth(start), 0.0]]);
+    let edge = bite.line(tooth(end + radius));
     let out = away * (width - MARGIN);
-    let hanging = key_top + blade * 0.62;
+    let hanging = blade * 0.58;
+    let half = pin / pitch / 2.0;
 
     let mut back = Shape::new()
         .rect([0.0, 0.0, width, line], theme::surface_secret())
@@ -87,13 +64,9 @@ pub fn lock_row(width: f32, height: f32, pins: &[Pin], away: f32) -> El {
     for (k, one) in pins.iter().enumerate() {
         let x = start + k as f32 * pitch + (pitch - pin) / 2.0;
         let lift = if one.misaligned { (line - TOP) * 0.24 } else { 0.0 };
-        let moved = if away > 0.0 {
-            let tip = height_at(&edge, x + pin / 2.0 - out).map_or(hanging, |y| (y - round).min(hanging));
-            tip - key_top - cuts[k]
-        } else {
-            0.0
-        };
-        let (base, tip) = (line - lift + moved, key_top + cuts[k] + moved);
+        let seat = bite.rest(&edge, k as f32, half).unwrap_or(hanging);
+        let depth = bite.rest(&edge, k as f32 - out / pitch, half).map_or(hanging, |depth| depth.min(hanging));
+        let (base, tip) = (line - lift + depth - seat, key_top + depth);
         let driver = (line * 0.18).max(18.0);
         back = back.rounded_rect_corners(
             [x, TOP, pin, line - TOP],
@@ -101,19 +74,18 @@ pub fn lock_row(width: f32, height: f32, pins: &[Pin], away: f32) -> El {
             theme::pin_track(),
         );
         let height = base - driver - TOP;
-        let curve = (pin / 2.0).min((tip - base) / 2.0);
+        let outline = bite.pin(k as f32, half, base, tip).map(|[tooth, y]| [place(tooth), y]);
         front = wave(front, [x + pin * 0.12, TOP, pin * 0.76, height], 4.0, (pin * 0.12).clamp(1.0, 3.0), theme::spring_line())
             .rect([x, base - driver, pin, driver], theme::pin_secret_division())
-            .rounded_rect_corners([x, base, pin, tip - base], [0.0, 0.0, curve, curve], one.color);
+            .fill_path(&Path::new().polygon(outline.to_vec()), one.color);
     }
 
-    edge.extend([[end + radius, top], [end + radius, bottom], [start, bottom]]);
-    for point in &mut edge {
-        point[0] += out;
-    }
+    let mut body: Vec<[f32; 2]> = edge.iter().map(|[tooth, depth]| [place(*tooth) + out, key_top + depth]).collect();
+    body.extend([[end + radius + out, key_top + blade], [start + out, key_top + blade]]);
     let center = [end + radius + out, key_top + blade * 0.5];
     let disc = |x: f32, radius: f32| Path::arc([x, center[1]], radius, 0.0, TAU).close();
-    front = soft(front, &Path::new().polygon(edge), round, theme::metal())
+    front = front
+        .fill_path(&Path::new().polygon(body), theme::metal())
         .fill_path(&disc(center[0], radius), theme::metal())
         .fill_path(&disc(center[0] + radius * 0.4, radius * 0.24), theme::surface_identity());
     el().key("lock-row")
