@@ -116,10 +116,10 @@ pub fn view(state: &State) -> El {
         .child(toggle("real-length", "Mostrar o tamanho real das senhas", settings.show_real_length, |s| {
             s.settings.show_real_length ^= true;
         }))
-        .child(setting(
-            "Abrir ao ligar o computador",
-            switch(side, "start", "Abrir ao ligar o computador", state.start_on_login, |s, _| s.toggle_start()),
-        ))
+        .children(state.app_folder.is_none().then(|| {
+            let label = "Abrir ao ligar o computador";
+            setting(label, switch(side, "start", label, state.start_on_login, |s, _| s.toggle_start()))
+        }))
         .child(gap())
         .child(setting(
             "Excluir cofre",

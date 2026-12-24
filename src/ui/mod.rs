@@ -5,6 +5,7 @@ pub mod components;
 mod demo;
 mod dialog;
 mod editor;
+mod files;
 mod format;
 mod icons;
 mod jobs;

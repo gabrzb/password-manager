@@ -18,6 +18,9 @@ impl State {
     }
 
     pub fn choose_key_file(&mut self, tx: &mut Tx) {
+        if let Some(folder) = self.app_folder.clone() {
+            return self.pick_key_file(folder, tx);
+        }
         let options = FileDialogOptions { title: "Escolher o arquivo-chave".into(), ..Default::default() };
         tx.open_file(options, |state: &mut State, result, _| match result {
             Ok(Some(path)) => {

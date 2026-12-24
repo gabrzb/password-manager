@@ -33,6 +33,7 @@ pub fn view(state: &State, session: &Session, _: &mut Cx<State>) -> El {
         }
     }
     let settings = &state.settings;
+    let minimizing = if state.app_folder.is_some() { "Bloquear ao sair do app" } else { "Bloquear ao minimizar" };
     list = list
         .child(gap())
         .child(setting(
@@ -54,14 +55,15 @@ pub fn view(state: &State, session: &Session, _: &mut Cx<State>) -> El {
                     tx.focus_when_shown("dialog-password", false);
                 }),
         ))
-        .child(setting("Arquivo-chave", {
+        // Creating a key file needs a path outside the app, which Android does not give.
+        .children((session.has_key_file || state.app_folder.is_none()).then(|| setting("Arquivo-chave", {
             let on = session.has_key_file;
             let label = if on { "Deixar de exigir" } else { "Exigir um arquivo" };
             button(Tone::QuietOnSecret, "key-file", None, label).on_press(move |s: &mut State, tx: &mut Tx| {
                 s.ask(if on { Dialog::RemoveKeyFile } else { Dialog::AddKeyFile });
                 tx.focus_when_shown("dialog-password", false);
             })
-        }))
+        })))
         .child(setting(
             "Bloquear sem uso",
             segmented(
@@ -76,8 +78,8 @@ pub fn view(state: &State, session: &Session, _: &mut Cx<State>) -> El {
             ),
         ))
         .child(setting(
-            "Bloquear ao minimizar",
-            switch(Side::Secret, "lock-minimized", "Bloquear ao minimizar", settings.lock_on_minimize, |s, _| {
+            minimizing,
+            switch(Side::Secret, "lock-minimized", minimizing, settings.lock_on_minimize, |s, _| {
                 s.settings.lock_on_minimize ^= true;
                 s.save_settings();
             }),

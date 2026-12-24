@@ -138,6 +138,9 @@ impl State {
         if self.form.new.text != self.form.repeat.text {
             return self.fail("As duas senhas não são iguais");
         }
+        if let Some(folder) = &self.app_folder {
+            return self.create_at(folder.join(format!("{name}.keepo")));
+        }
         let documents = std::env::home_dir().map(|home| {
             let documents = home.join("Documentos");
             if documents.is_dir() { documents } else { home }
@@ -193,6 +196,9 @@ impl State {
     }
 
     pub fn find_vault(&mut self, tx: &mut Tx) {
+        if let Some(folder) = self.app_folder.clone() {
+            return self.pick_vault(folder, tx);
+        }
         let options = FileDialogOptions {
             title: "Buscar cofre".into(),
             filters: vault_filter(),
@@ -224,7 +230,7 @@ impl State {
     pub fn minimized(&mut self, tx: &mut Tx) {
         if self.settings.lock_on_minimize && (self.session.is_some() || self.busy) {
             self.computer_locked(tx);
-            self.tell("Cofre bloqueado ao minimizar");
+            self.tell(if self.app_folder.is_some() { "Cofre bloqueado ao sair do app" } else { "Cofre bloqueado ao minimizar" });
         }
     }
 

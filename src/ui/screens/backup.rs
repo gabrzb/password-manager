@@ -11,6 +11,17 @@ use crate::ui::theme::{self, BODY};
 use crate::ui::{format, icons};
 
 pub fn view(state: &State, session: &Session) -> El {
+    if state.app_folder.is_some() {
+        let save = button(Tone::PrimaryOnSecret, "save-copy", Some(&icons::ARCHIVE), if session.backing_up { "Gravando" } else { "Salvar uma cópia" });
+        let save = if session.backing_up { disabled(save) } else { save.on_press(|s: &mut State, tx: &mut Tx| s.choose_copy_place(tx)) };
+        return col().h_full().child(bar(el(), [])).child(backdrop(empty(
+            &icons::ARCHIVE,
+            theme::pin_setting(),
+            "Cópia do cofre",
+            "O cofre some se o app for desinstalado. Guarde uma cópia em outro lugar. Ela é cifrada com a senha do cofre, e você abre em Trocar de cofre, Buscar arquivo.",
+            [save],
+        )));
+    }
     let Some(folder) = state.backup_folder() else {
         let choose = button(Tone::PrimaryOnSecret, "choose", None, "Escolher pasta")
             .on_press(|s: &mut State, tx: &mut Tx| s.choose_backup_folder(false, tx));

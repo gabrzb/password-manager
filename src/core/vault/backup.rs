@@ -36,6 +36,12 @@ pub struct Archive {
 
 pub struct Snapshot(Vec<u8>);
 
+impl Snapshot {
+    pub fn bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
 impl Vault {
     pub fn archive(&self) -> Result<Archive, Error> {
         Ok(Archive { meta: Meta::read(&self.connection)?, key: self.key.clone(), path: self.path.clone() })
@@ -125,7 +131,7 @@ impl Archive {
     }
 }
 
-pub(super) fn file_name(vault: &Path, at: Timestamp, suffix: &str) -> String {
+pub fn file_name(vault: &Path, at: Timestamp, suffix: &str) -> String {
     let stem = vault.file_stem().unwrap_or_default().to_string_lossy();
     format!("{stem}-{}{suffix}.keepo", at.strftime(STAMP))
 }
