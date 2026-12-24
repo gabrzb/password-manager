@@ -30,7 +30,7 @@ pub fn sidebar(state: &State, session: &Session, current: Page) -> El {
                 .gap(10.0)
                 .center_y()
                 .child(logo())
-                .child(text("Lacre").font(TITLE).color(theme::text_on_identity())),
+                .child(text("Keepo").font(TITLE).color(theme::text_on_identity())),
         )
         .child(item(Page::Home, &icons::HOUSE, muted, "Geral", None))
         .child(line("line-1"))

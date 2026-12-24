@@ -8,7 +8,7 @@ use jiff::Timestamp;
 
 use super::partial::PartialFile;
 use super::retention::Keep;
-use super::{Error, Meta, Vault, check_integrity, connect_read_only, read_items, read_items_with, retention};
+use super::{EXTENSIONS, Error, Meta, Vault, check_integrity, connect_read_only, read_items, read_items_with, retention};
 use crate::core::crypto::Key;
 use crate::core::model::Item;
 
@@ -127,12 +127,13 @@ impl Archive {
 
 pub(super) fn file_name(vault: &Path, at: Timestamp, suffix: &str) -> String {
     let stem = vault.file_stem().unwrap_or_default().to_string_lossy();
-    format!("{stem}-{}{suffix}.lacre", at.strftime(STAMP))
+    format!("{stem}-{}{suffix}.keepo", at.strftime(STAMP))
 }
 
 fn parse_name(path: &Path) -> Option<(String, Timestamp)> {
     let name = path.file_name()?.to_str()?;
-    let (stem, stamp) = name.strip_suffix(".lacre")?.rsplit_once('-')?;
+    let (name, extension) = name.rsplit_once('.')?;
+    let (stem, stamp) = name.rsplit_once('-').filter(|_| EXTENSIONS.contains(&extension))?;
     if stem.starts_with('.') {
         return None;
     }
@@ -172,6 +173,16 @@ mod tests {
     }
 
     #[test]
+    fn backups_from_before_the_rename_still_count() {
+        let dir = TempDir::new();
+        let mut vault = vault(&dir);
+        let path = vault.back_up(&dir.0, at(0)).unwrap();
+        fs::rename(&path, path.with_extension("lacre")).unwrap();
+        fs::copy(path.with_extension("lacre"), path.with_extension("txt")).unwrap();
+        assert_eq!(states(&vault, &dir), [State::Intact { entries: 2 }]);
+    }
+
+    #[test]
     fn never_overwrites_a_backup() {
         let dir = TempDir::new();
         let mut vault = vault(&dir);
@@ -203,7 +214,7 @@ mod tests {
         let (dir, elsewhere) = (TempDir::new(), TempDir::new());
         let (mine, mut other) = (vault(&dir), vault(&elsewhere));
         other.back_up(&dir.0, at(0)).unwrap();
-        fs::write(dir.0.join("work-20261222T120000Z.lacre"), "junk").unwrap();
+        fs::write(dir.0.join("work-20261222T120000Z.keepo"), "junk").unwrap();
         assert!(states(&mine, &dir).is_empty());
     }
 

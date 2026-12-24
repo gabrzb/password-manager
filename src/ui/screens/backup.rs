@@ -18,7 +18,7 @@ pub fn view(state: &State, session: &Session) -> El {
             &icons::ARCHIVE,
             theme::pin_setting(),
             "Sem backup",
-            "Escolha uma pasta, de preferência em outro disco. O Lacre só grava nela quando você mandar ou ligar o backup automático. As cópias são cifradas com a senha do cofre.",
+            "Escolha uma pasta, de preferência em outro disco. O Keepo só grava nela quando você mandar ou ligar o backup automático. As cópias são cifradas com a senha do cofre.",
             [choose],
         )));
     };

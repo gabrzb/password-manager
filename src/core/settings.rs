@@ -119,13 +119,22 @@ impl Default for Settings {
     }
 }
 
+/// Lacre is what this program was called before.
+fn settings_in(base: &Path) -> PathBuf {
+    let (old, new) = (base.join("lacre"), base.join("keepo"));
+    if old.is_dir() && !new.exists() && fs::rename(&old, &new).is_err() {
+        return old.join("settings.json");
+    }
+    new.join("settings.json")
+}
+
 impl Settings {
     pub fn default_path() -> Option<PathBuf> {
         let base = std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
             .or_else(|| Some(std::env::home_dir()?.join(".config")))?;
-        Some(base.join("lacre").join("settings.json"))
+        Some(settings_in(&base))
     }
 
     /// An unreadable file is set aside instead of being overwritten by the defaults.
@@ -175,10 +184,10 @@ mod tests {
         assert!(!Settings::load(&path).vaults[0].automatic_backup);
 
         settings.remember(&dir.vault()).automatic_backup = true;
-        settings.remember(Path::new("/other.lacre"));
+        settings.remember(Path::new("/other.keepo"));
         settings.save(&path).unwrap();
         let settings = Settings::load(&path);
-        assert_eq!(settings.vaults[0].path, Path::new("/other.lacre"));
+        assert_eq!(settings.vaults[0].path, Path::new("/other.keepo"));
         assert!(settings.known(&dir.vault()).unwrap().automatic_backup);
     }
 
@@ -186,7 +195,7 @@ mod tests {
     fn missing_fields_take_defaults_and_a_broken_file_is_kept_aside() {
         let dir = TempDir::new();
         let path = dir.0.join("settings.json");
-        fs::write(&path, r#"{"vaults":[{"path":"/a.lacre"}],"future":1}"#).unwrap();
+        fs::write(&path, r#"{"vaults":[{"path":"/a.keepo"}],"future":1}"#).unwrap();
         let settings = Settings::load(&path);
         assert_eq!(settings.lock_after_minutes, Some(5));
         assert!(!settings.vaults[0].automatic_backup);
@@ -195,5 +204,18 @@ mod tests {
         fs::write(&path, "{").unwrap();
         assert_eq!(Settings::load(&path), Settings::default());
         assert_eq!(fs::read(dir.0.join("settings.json.bad")).unwrap(), b"{");
+    }
+
+    #[test]
+    fn preferences_follow_the_new_name_once() {
+        let dir = TempDir::new();
+        fs::create_dir(dir.0.join("lacre")).unwrap();
+        fs::write(dir.0.join("lacre/settings.json"), "old").unwrap();
+        let path = settings_in(&dir.0);
+        assert_eq!(path, dir.0.join("keepo").join("settings.json"));
+        assert_eq!(fs::read(&path).unwrap(), b"old");
+        fs::create_dir(dir.0.join("lacre")).unwrap();
+        assert_eq!(settings_in(&dir.0), path);
+        assert_eq!(fs::read(&path).unwrap(), b"old");
     }
 }

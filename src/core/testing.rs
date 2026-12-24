@@ -19,14 +19,14 @@ pub struct TempDir(pub PathBuf);
 impl TempDir {
     pub fn new() -> Self {
         let name: String = new_id().iter().map(|b| format!("{b:02x}")).collect();
-        let path = std::env::temp_dir().join(format!("lacre-test-{name}"));
+        let path = std::env::temp_dir().join(format!("keepo-test-{name}"));
         fs::create_dir(&path).unwrap();
         TempDir(path)
     }
 
     #[cfg(test)]
     pub fn vault(&self) -> PathBuf {
-        self.0.join("home.lacre")
+        self.0.join("home.keepo")
     }
 }
 

@@ -33,7 +33,7 @@ const MIN_SIZE: (f32, f32) = (1100.0, 660.0);
 static FONTS: &[&[u8]] = &[include_bytes!("../../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf")];
 
 pub fn run() {
-    rune::set_app_id("app.lacre.Lacre");
+    rune::set_app_id("app.keepo.Keepo");
     App::new(spec())
         .on_key_capture(|state, _, _| {
             state.touch();
@@ -80,7 +80,7 @@ fn spec() -> AppSpec<State> {
         on_key: Some(shortcut),
         #[cfg(feature = "inspect")]
         scenes: demo::SCENES,
-        ..AppSpec::new("Lacre", (1280.0, 760.0), State::load, view)
+        ..AppSpec::new("Keepo", (1280.0, 760.0), State::load, view)
     }
 }
 
