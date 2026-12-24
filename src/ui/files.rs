@@ -1,5 +1,6 @@
 //! Vaults on Android, where the file windows give the contents of a file but never its path.
 
+use std::fmt::Display;
 use std::fs;
 use std::path::PathBuf;
 
@@ -25,12 +26,21 @@ pub fn app_folder() -> Option<PathBuf> {
 }
 
 impl State {
+    pub fn picked(&mut self, result: Result<Option<FileHandle>, impl Display>) -> Option<FileHandle> {
+        self.picking = false;
+        result.unwrap_or_else(|e| {
+            self.fail(format!("Não foi possível abrir a janela de arquivos: {e}"));
+            None
+        })
+    }
+
     pub fn pick_vault(&mut self, folder: PathBuf, tx: &mut Tx) {
         let options = FileDialogOptions { title: "Buscar cofre".into(), ..Default::default() };
-        tx.pick_file(options, |state: &mut State, result, _| match result {
-            Ok(Some(file)) => state.bring_vault(file, folder),
-            Ok(None) => {}
-            Err(e) => state.fail(format!("Não foi possível abrir a janela de arquivos: {e}")),
+        self.picking = true;
+        tx.pick_file(options, |state: &mut State, result, _| {
+            if let Some(file) = state.picked(result) {
+                state.bring_vault(file, folder);
+            }
         });
     }
 
@@ -62,10 +72,11 @@ impl State {
 
     pub fn pick_key_file(&mut self, folder: PathBuf, tx: &mut Tx) {
         let options = FileDialogOptions { title: "Escolher o arquivo-chave".into(), ..Default::default() };
-        tx.pick_file(options, move |state: &mut State, result, _| match result {
-            Ok(Some(file)) => state.bring_key_file(file, folder),
-            Ok(None) => {}
-            Err(e) => state.fail(format!("Não foi possível abrir a janela de arquivos: {e}")),
+        self.picking = true;
+        tx.pick_file(options, move |state: &mut State, result, _| {
+            if let Some(file) = state.picked(result) {
+                state.bring_key_file(file, folder);
+            }
         });
     }
 
@@ -99,10 +110,11 @@ impl State {
             file_name: Some(file_name(&self.path, Timestamp::now(), "")),
             ..Default::default()
         };
-        tx.pick_save_file(options, |state: &mut State, result, _| match result {
-            Ok(Some(file)) => state.save_copy(file),
-            Ok(None) => {}
-            Err(e) => state.fail(format!("Não foi possível abrir a janela de arquivos: {e}")),
+        self.picking = true;
+        tx.pick_save_file(options, |state: &mut State, result, _| {
+            if let Some(file) = state.picked(result) {
+                state.save_copy(file);
+            }
         });
     }
 

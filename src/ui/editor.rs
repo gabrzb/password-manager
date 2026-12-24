@@ -97,6 +97,15 @@ impl Editor {
         }
     }
 
+    pub fn title(&self) -> &'static str {
+        match (self.id, self.kind) {
+            (None, Kind::Password) => "Nova senha",
+            (None, Kind::Note) => "Nova nota",
+            (None, Kind::Wifi) => "Nova rede",
+            (Some(_), _) => "Editar registro",
+        }
+    }
+
     pub fn is_dirty(&self) -> bool {
         if !self.active {
             return false;
@@ -147,7 +156,9 @@ impl State {
     }
 
     pub fn edit_entry(&mut self, id: Id, tx: &mut Tx) {
-        let Some(entry) = self.session.as_ref().and_then(|session| session.entry(&id)) else { return };
+        let Some(entry) = self.session.as_ref().and_then(|session| session.entry(&id)) else {
+            return;
+        };
         self.editor = Editor::of(id, entry);
         self.notice = None;
         tx.focus_when_shown(if entry.content.kind() == Kind::Note { "notes" } else { "secret" }, false);

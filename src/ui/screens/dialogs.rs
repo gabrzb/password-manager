@@ -3,9 +3,9 @@ use rune::{El, ScrollSpec, Tx, col, el, row, text};
 use crate::core::model::{Id, Kind, TRASH_DAYS};
 use crate::ui::components::{Side, Tone, button, disabled, field, icon_button, labeled};
 use crate::ui::dialog::Dialog;
-use crate::ui::{format, icons};
 use crate::ui::state::{Session, State};
 use crate::ui::theme::{self, BODY, TITLE};
+use crate::ui::{format, icons, layout};
 
 fn password_field(key: &str, label: &str, edit: &rune::TextEdit, lens: fn(&mut State) -> &mut rune::TextEdit) -> El {
     labeled(Side::Secret, label, field(Side::Secret, key, None, label, "", edit, lens))
@@ -154,8 +154,9 @@ pub fn view(state: &State, session: &Session, dialog: &Dialog) -> El {
         .key("dialog")
         .role("dialog")
         .label(title.clone())
-        .w(480.0)
-        .padding(24.0)
+        .w((layout::size().0 - layout::margin() * 2.0).min(480.0))
+        .max_h(layout::size().1 - layout::margin() * 2.0)
+        .padding(if layout::compact() { 20.0 } else { 24.0 })
         .gap(16.0)
         .radius(theme::RADIUS_SURFACE)
         .fill(theme::surface_secret())
@@ -194,7 +195,7 @@ pub fn view(state: &State, session: &Session, dialog: &Dialog) -> El {
             s.form = Default::default();
         })
     };
-    let mut buttons = row().gap(12.0).justify_end().child(cancel);
+    let mut buttons = row().gap(12.0).flex_wrap().justify_end().child(cancel);
     if !confirm.is_empty() {
         let action = button(Tone::PrimaryOnSecret, "dialog-confirm", None, confirm);
         buttons = buttons.child(if state.busy {
@@ -218,14 +219,19 @@ fn old_passwords(session: &Session, id: Id) -> El {
     for (index, old) in session.entry(&id).map_or(&[][..], |entry| &entry.history).iter().enumerate() {
         let until = jiff::Timestamp::from_second(old.until)
             .map_or(String::new(), |at| format::day_and_time(at, jiff::Timestamp::now(), &zone));
-        let copy = icon_button("copy-old", &icons::COPY, &format!("Copiar a trocada em {until}"), theme::text_on_secret())
-            .on_press(move |s: &mut State, tx: &mut Tx| {
-                let Some(entry) = s.session.as_ref().and_then(|session| session.entry(&id)) else { return };
-                let Some(old) = entry.history.get(index) else { return };
-                let secret = old.password.to_string();
-                s.copy_secret(secret, "Senha antiga copiada", tx);
-                s.dialog = None;
-            });
+        let copy =
+            icon_button("copy-old", &icons::COPY, &format!("Copiar a trocada em {until}"), theme::text_on_secret())
+                .on_press(move |s: &mut State, tx: &mut Tx| {
+                    let Some(entry) = s.session.as_ref().and_then(|session| session.entry(&id)) else {
+                        return;
+                    };
+                    let Some(old) = entry.history.get(index) else {
+                        return;
+                    };
+                    let secret = old.password.to_string();
+                    s.copy_secret(secret, "Senha antiga copiada", tx);
+                    s.dialog = None;
+                });
         all = all.child(
             row()
                 .key(format!("old-{index}"))

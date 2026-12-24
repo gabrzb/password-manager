@@ -1151,3 +1151,68 @@ fn without_file_paths_a_vault_is_created_copied_out_and_brought_back() {
     assert!(app.state().notice.as_ref().unwrap().error);
     assert_eq!(fs::read_dir(&phone).unwrap().count(), 2);
 }
+
+#[test]
+fn on_a_phone_every_control_fits_and_back_leads_home() {
+    for width in [360.0, 411.0] {
+        let dir = TempDir::new();
+        let mut state = State::default();
+        demo::fill(&mut state, &dir, demo::items());
+        let mut app = App { rt: Runtime::new(state, view, (width, 800.0), Env::new(true, 1.0)), dir, clock: 0.0 };
+        app.settle();
+        for page in [
+            Page::Home,
+            Page::All,
+            Page::Kind(Kind::Password),
+            Page::Kind(Kind::Note),
+            Page::Generator,
+            Page::Backup,
+            Page::Security,
+            Page::Trash,
+            Page::Preferences,
+        ] {
+            app.rt.update(move |s, tx| s.go(Screen::Page(page), tx));
+            app.frame();
+            assert!(app.rt.find("sidebar").is_none());
+            let shown = app.rt.elements();
+            assert!(shown.iter().any(|shown| shown.role == "button"));
+            for shown in shown {
+                if matches!(shown.role, "button" | "textbox" | "switch") {
+                    let [x, _, w, _] = shown.rect;
+                    assert!(x >= 0.0 && x + w <= width, "{page:?} {width}: {}", shown.path);
+                }
+            }
+        }
+
+        app.click("menu");
+        app.click("page-Senhas");
+        assert!(!app.state().menu);
+        let id = app.state().session.as_ref().unwrap().items[0].0;
+        app.rt.update(move |s, _| s.session.as_mut().unwrap().open_entry(id, false));
+        app.frame();
+        assert!(app.rt.find("menu").is_none() && app.rt.find("new").is_none());
+        app.rt.update(|s, tx| assert!(s.back(tx)));
+        assert!(app.state().session.as_ref().unwrap().open.is_none());
+        assert_eq!(app.state().screen, Screen::Page(Page::Kind(Kind::Password)));
+        app.rt.update(|s, tx| assert!(s.back(tx)));
+        assert_eq!(app.state().screen, Screen::Page(Page::Home));
+    }
+}
+
+#[test]
+fn the_file_picker_of_a_phone_does_not_lock_the_vault() {
+    let mut app = App::open(demo::items());
+    let folder = app.dir.0.clone();
+    app.rt.update(move |s, tx| {
+        s.app_folder = Some(folder);
+        s.settings.lock_on_minimize = true;
+        s.picking = true;
+        s.minimized(tx);
+    });
+    assert!(app.state().session.is_some());
+    app.rt.update(|s, tx| {
+        s.picked(Ok::<_, String>(None));
+        s.minimized(tx);
+    });
+    assert!(app.state().session.is_none());
+}

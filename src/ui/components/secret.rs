@@ -2,7 +2,7 @@ use rune::tok::TextStyle;
 use rune::{Align, Curve, Easing, El, Shape, Transition, canvas, col, el, text};
 
 use super::ring::key_on_ring;
-use crate::ui::theme;
+use crate::ui::{layout, theme};
 
 const PER_LINE: usize = 16;
 const CELL: f32 = 36.0;
@@ -48,21 +48,21 @@ fn pin(cells: usize, cell: f32, height: f32, open: bool) -> El {
 
 pub fn closed_secret(cells: usize) -> El {
     let shown = cells.clamp(1, PER_LINE);
-    pin(shown, 248.0 / shown as f32, 40.0, false)
+    let width = if layout::compact() { 72.0 } else { 248.0 };
+    pin(shown, width / shown as f32, 40.0, false)
 }
 
 /// `secret` in the clear, one character per cell, or a key with one tooth for each of `teeth`.
 /// The text is kept out of the accessibility tree and out of selection, so it only leaves
 /// through the copy button.
 pub fn large_secret(teeth: usize, secret: Option<&str>, room: f32) -> El {
-    const KEY_ROOM: f32 = 440.0;
+    let key_room = room.min(440.0);
     let holder = el().key("secret-pin").min_h(96.0);
     let Some(secret) = secret else {
-        let leave = Transition::offset(KEY_ROOM, 0.0).fade_last(0.3);
+        let leave = Transition::offset(key_room, 0.0).fade_last(0.3);
         let run = Curve::tween(RUN, Easing::EASE_OUT);
-        return holder.child(
-            key_on_ring(teeth, 96.0, KEY_ROOM).key("cover").transition(leave).transition_motion(run, run),
-        );
+        return holder
+            .child(key_on_ring(teeth, 96.0, key_room).key("cover").transition(leave).transition_motion(run, run));
     };
     let chars: Vec<char> = secret.chars().collect();
     let size = size(chars.len(), room);

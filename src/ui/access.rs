@@ -228,6 +228,10 @@ impl State {
 
     /// Wayland does not tell a minimized window from one on another desktop: both lock.
     pub fn minimized(&mut self, tx: &mut Tx) {
+        // The file picker of Android covers the app, which is not the user leaving it.
+        if self.picking && self.app_folder.is_some() {
+            return;
+        }
         if self.settings.lock_on_minimize && (self.session.is_some() || self.busy) {
             self.computer_locked(tx);
             self.tell(if self.app_folder.is_some() { "Cofre bloqueado ao sair do app" } else { "Cofre bloqueado ao minimizar" });

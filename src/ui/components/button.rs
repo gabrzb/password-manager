@@ -1,5 +1,6 @@
 use rune::{Color, El, Icon, icon, row, text};
 
+use crate::ui::layout;
 use crate::ui::theme::{self, BODY};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -79,6 +80,8 @@ pub fn disabled(control: El) -> El {
 }
 
 pub fn icon_button(key: &str, glyph: &'static Icon, label: &str, ink: Color) -> El {
+    // A finger needs a larger target than a pointer.
+    let side = if layout::compact() { 44.0 } else { 32.0 };
     row()
         .key(key)
         .role("button")
@@ -86,10 +89,29 @@ pub fn icon_button(key: &str, glyph: &'static Icon, label: &str, ink: Color) -> 
         .help(label)
         .focusable(true)
         .press_on_return()
-        .size(32.0, 32.0)
+        .size(side, side)
         .center()
         .radius(theme::RADIUS_CONTROL)
         .hover(ink.alpha(0.12))
         .focus_ring(2.0, 0.0, theme::focus())
         .child(icon(glyph, 20.0).color(ink))
+}
+
+/// The main action of a page on a phone, within reach of the thumb.
+pub fn floating_button(key: &str, glyph: &'static Icon, label: &str) -> El {
+    let (width, height) = layout::size();
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .press_on_return()
+        .absolute(width - 72.0, height - 72.0)
+        .size(56.0, 56.0)
+        .center()
+        .radius(28.0)
+        .fill(theme::pin_password())
+        .border(2.0, theme::text_on_pin())
+        .focus_ring(3.0, 1.0, theme::focus())
+        .child(icon(glyph, 24.0).color(theme::text_on_pin()))
 }

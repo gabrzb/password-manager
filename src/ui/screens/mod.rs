@@ -14,17 +14,43 @@ pub mod vaults;
 
 use rune::{Color, El, Icon, col, el, icon, row, text};
 
-use super::components::{name_side, split};
+use super::components::{name_side, section, split};
+use super::layout;
 use super::theme::{self, BODY, DISPLAY, HEADLINE, TITLE};
 
 const EMPTY_HEIGHT: f32 = 220.0;
 
 fn bar(name: El, actions: impl IntoIterator<Item = El>) -> El {
+    if layout::compact() {
+        let mut below = row().key("actions").px(16.0).gap(8.0).center_y().flex_wrap();
+        let mut any = false;
+        for action in actions {
+            below = below.child(action.px(10.0).grow(1.0));
+            any = true;
+        }
+        let below = if any { below.pt(8.0).pb(8.0) } else { below };
+        return section(name_side().h(56.0).px(16.0).justify_center().child(name), below).key("bar").role("toolbar");
+    }
     let mut right = row().key("actions").h(72.0).px(24.0).gap(12.0).center_y().justify_end();
     for action in actions {
         right = right.child(action);
     }
     split(name_side().h(72.0).px(24.0).justify_center().child(name), right).key("bar").role("toolbar")
+}
+
+/// A bar with the name of the page, which the top bar of a phone already shows.
+fn title_bar(name: El, actions: Vec<El>) -> El {
+    if !layout::compact() {
+        return bar(name, actions);
+    }
+    let mut row = row().key("bar").role("toolbar").w_full().px(16.0).gap(8.0);
+    if !actions.is_empty() {
+        row = row.pt(8.0).pb(8.0);
+    }
+    for action in actions {
+        row = row.child(action.grow(1.0));
+    }
+    row
 }
 
 fn opened(name: &str, color: Color, lines: [&str; 2], mut beside: Option<El>, secret: El, actions: El) -> El {
@@ -49,25 +75,30 @@ fn opened(name: &str, color: Color, lines: [&str; 2], mut beside: Option<El>, se
         .corners([48.0, 0.0, 0.0, 48.0])
         .fill(color)
         .child(text(name).font(display).color(theme::text_on_pin()).wrap().max_lines(2).grow(1.0));
-    let left = name_side().pt(16.0).pb(24.0).pl(24.0).gap(16.0).child(pin).child(data);
+    let left = name_side().pt(16.0).pb(24.0).pl(layout::margin()).gap(16.0).child(pin).child(data);
     let right = col().key("opened-secret").pt(16.0).pb(24.0).gap(16.0).child(secret).child(actions);
-    split(left, right).key("opened").min_h(200.0)
+    section(left, right).key("opened").min_h(200.0)
 }
 
 fn actions(all: impl IntoIterator<Item = El>) -> El {
-    let mut row = row().key("opened-actions").px(24.0).gap(12.0).center_y().flex_wrap();
+    let mut row = row().key("opened-actions").px(layout::margin()).gap(12.0).center_y().flex_wrap();
     for one in all {
         row = row.child(one);
     }
     row
 }
 
+/// Behind a list, whose names and secrets are always side by side.
 fn backdrop(content: El) -> El {
     el().key("list-area")
         .grow(1.0)
         .min_h(0.0)
-        .child(el().key("dark").absolute(0.0, 0.0).w(theme::NAME_WIDTH).h_full().fill(theme::surface_identity()))
+        .child(el().key("dark").absolute(0.0, 0.0).w(layout::name_width()).h_full().fill(theme::surface_identity()))
         .child(content)
+}
+
+fn plain_area(content: El) -> El {
+    if layout::compact() { el().key("list-area").grow(1.0).min_h(0.0).child(content) } else { backdrop(content) }
 }
 
 fn empty(glyph: &'static Icon, color: Color, title: &str, hint: &str, buttons: impl IntoIterator<Item = El>) -> El {
@@ -83,6 +114,12 @@ fn empty(glyph: &'static Icon, color: Color, title: &str, hint: &str, buttons: i
         .child(icon(glyph, 28.0).color(ink))
         .child(text(title).font(HEADLINE).color(ink));
     let hint = text(hint).font(BODY).color(theme::text_on_identity_muted()).wrap().ml(28.0).mr(24.0);
+    if layout::compact() {
+        let left = name_side().pl(16.0).pt(24.0).pb(24.0).gap(20.0).child(pin).child(hint);
+        let mut right = col().pt(24.0).pb(24.0).gap(24.0);
+        right = right.child(el().w(240.0).h(96.0).corners([0.0, 48.0, 48.0, 0.0]).fill(theme::pin_track()));
+        return section(left, right.child(actions(buttons))).key("empty");
+    }
     let slot = el().w(320.0).h(96.0).corners([0.0, 48.0, 48.0, 0.0]).fill(theme::pin_track());
     let left = col().h(EMPTY_HEIGHT).pl(24.0).gap(20.0).child(pin).child(hint);
     let right = col().h(EMPTY_HEIGHT).gap(20.0).child(slot).child(actions(buttons));
@@ -99,6 +136,22 @@ fn blank(title: &str, hint: &str) -> El {
 }
 
 fn setting(label: &str, control: El) -> El {
+    if layout::compact() {
+        return row()
+            .key(format!("setting-{label}"))
+            .w_full()
+            .min_h(56.0)
+            .px(16.0)
+            .pt(8.0)
+            .pb(8.0)
+            .gap(8.0)
+            .center_y()
+            .justify_between()
+            .flex_wrap()
+            .fill(theme::surface_secret())
+            .child(text(label).font(BODY).color(theme::text_on_secret()).a11y_hidden())
+            .child(control);
+    }
     let pin = row()
         .h(44.0)
         .px(20.0)
@@ -114,5 +167,8 @@ fn setting(label: &str, control: El) -> El {
 }
 
 fn gap() -> El {
+    if layout::compact() {
+        return el().w_full().h(24.0).fill(theme::surface_secret());
+    }
     split(name_side().h(24.0), el())
 }

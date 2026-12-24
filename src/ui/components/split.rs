@@ -1,13 +1,22 @@
 use rune::{El, col, row};
 
-use crate::ui::theme;
+use crate::ui::{layout, theme};
+
+/// The two sides of a page, one above the other when there is no room for both.
+pub fn section(identity: El, secret: El) -> El {
+    if layout::compact() {
+        col().w_full().child(identity.w_full()).child(secret.w_full())
+    } else {
+        split(identity, secret)
+    }
+}
 
 pub fn split(identity: El, secret: El) -> El {
     row().w_full().child(identity).child(secret.grow(1.0).min_w(0.0))
 }
 
 pub fn name_side() -> El {
-    col().key("name-side").w(theme::NAME_WIDTH).fill(theme::surface_identity())
+    col().key("name-side").w(layout::name_width()).fill(theme::surface_identity())
 }
 
 #[cfg(test)]
