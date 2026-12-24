@@ -258,6 +258,28 @@ fn backup_only_runs_on_its_own_after_the_user_turns_it_on() {
 }
 
 #[test]
+fn a_change_made_during_a_backup_is_backed_up_on_close() {
+    let mut app = App::open(demo::items());
+    let folder = app.dir.0.join("backups");
+    fs::create_dir(&folder).unwrap();
+    let chosen = folder.clone();
+    app.rt.update(move |s, _| {
+        let known = s.settings.remember(&s.path.clone());
+        (known.backup_folder, known.automatic_backup) = (Some(chosen), true);
+        s.back_up(false);
+        let running = s.jobs.running;
+        assert!(s.back_up_on_close());
+        assert_eq!(s.jobs.running, running, "nothing changed since the backup began");
+        std::thread::sleep(Duration::from_millis(1100));
+        assert!(s.trash_entry([3; 16]));
+        assert!(s.back_up_on_close());
+        assert_eq!(s.jobs.running, running + 1);
+    });
+    app.settle();
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 2);
+}
+
+#[test]
 fn a_failed_backup_is_reported_and_does_not_trap_the_user() {
     let mut app = App::open(demo::items());
     let missing = app.dir.0.join("unplugged");

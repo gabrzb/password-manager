@@ -64,6 +64,9 @@ impl State {
             done(self, tx);
             any = true;
         }
+        if any && self.quitting && self.jobs.running == 0 {
+            tx.quit();
+        }
         any
     }
 }

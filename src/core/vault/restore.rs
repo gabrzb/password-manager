@@ -152,6 +152,6 @@ mod tests {
         drop(vault);
         restore(&backup, PASSWORD, None, &dir.vault(), NOW).unwrap();
         let vault = Vault::open(&dir.vault(), PASSWORD).unwrap();
-        assert_eq!(vault.backups(&dir.0).unwrap().len(), 1);
+        assert_eq!(vault.archive().unwrap().list(&dir.0).unwrap().len(), 1);
     }
 }

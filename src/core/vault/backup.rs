@@ -9,6 +9,7 @@ use jiff::Timestamp;
 use super::partial::PartialFile;
 use super::retention::Keep;
 use super::{Error, Meta, Vault, check_integrity, connect_read_only, read_items, read_items_with, retention};
+use crate::core::crypto::Key;
 use crate::core::model::Item;
 
 const STAMP: &str = "%Y%m%dT%H%M%SZ";
@@ -28,51 +29,71 @@ pub enum State {
     Corrupt,
 }
 
+/// Works on the backup folder, which may be slow, without holding the vault.
+pub struct Archive {
+    meta: Meta,
+    key: Key,
+    path: PathBuf,
+}
+
+/// The whole vault file, still encrypted.
+pub struct Snapshot(Vec<u8>);
+
 impl Vault {
-    /// The copy only gets its final name after being reopened and fully decrypted.
-    pub fn back_up(&self, folder: &Path, now: Timestamp) -> Result<PathBuf, Error> {
-        self.back_up_with(folder, now, |_, _| {})
+    pub fn archive(&self) -> Result<Archive, Error> {
+        Ok(Archive { meta: Meta::read(&self.connection)?, key: self.key.clone(), path: self.path.clone() })
     }
 
+    pub fn snapshot(&mut self) -> Result<Snapshot, Error> {
+        self.fingerprint.check(&self.path)?;
+        Ok(Snapshot(self.connection.serialize("main")?.to_vec()))
+    }
+
+    #[cfg(test)]
+    pub fn back_up(&mut self, folder: &Path, now: Timestamp) -> Result<PathBuf, Error> {
+        let snapshot = self.snapshot()?;
+        self.archive()?.save(&snapshot, folder, now, |_, _| {})
+    }
+}
+
+impl Archive {
+    /// The copy only gets its final name after being reopened and fully decrypted.
     /// `progress` receives the items of the copy checked so far and their total.
-    pub fn back_up_with(
+    pub fn save(
         &self,
+        snapshot: &Snapshot,
         folder: &Path,
         now: Timestamp,
         progress: impl Fn(usize, usize),
     ) -> Result<PathBuf, Error> {
-        self.fingerprint.check(&self.path)?;
         let target = folder.join(file_name(&self.path, now, ""));
         if target.exists() {
             return Err(io::Error::from(io::ErrorKind::AlreadyExists).into());
         }
         let partial = PartialFile::create(&target)?;
-        let destination = partial.path().to_str().ok_or(io::Error::from(io::ErrorKind::InvalidFilename))?;
-        self.connection.execute("VACUUM INTO ?1", [destination])?;
+        fs::write(partial.path(), &snapshot.0)?;
+        if fs::read(partial.path())? != snapshot.0 {
+            return Err(Error::BadCopy);
+        }
 
         let copy = connect_read_only(partial.path())?;
         check_integrity(&copy)?;
-        let items = self.items()?;
-        let matches = Meta::read(&copy)? == Meta::read(&self.connection)?
-            && read_items_with(&copy, &self.key, |done| progress(done, items.len()))? == items;
-        if !matches {
-            return Err(Error::BadCopy);
-        }
+        let total = copy.query_row("SELECT count(*) FROM items", [], |r| r.get::<_, i64>(0))?;
+        read_items_with(&copy, &self.key, |done| progress(done, total as usize))?;
         drop(copy);
         partial.finish()?;
         Ok(target)
     }
 
     /// Newest first. Backups of other vaults in the same folder are left out.
-    pub fn backups(&self, folder: &Path) -> Result<Vec<Backup>, Error> {
-        let own = Meta::read(&self.connection)?;
+    pub fn list(&self, folder: &Path) -> Result<Vec<Backup>, Error> {
         let mut backups = Vec::new();
         for entry in fs::read_dir(folder)? {
             let path = entry?.path();
             let Some((stem, taken)) = parse_name(&path) else { continue };
             let state = match connect_read_only(&path).and_then(|c| Ok((Meta::read(&c)?, c))) {
-                Ok((meta, _)) if meta.vault_id != own.vault_id => continue,
-                Ok((meta, copy)) => self.state_of(&meta == &own, &copy),
+                Ok((meta, _)) if meta.vault_id != self.meta.vault_id => continue,
+                Ok((meta, copy)) => self.state_of(meta == self.meta, &copy),
                 Err(_) if self.path.file_stem() == Some(OsStr::new(&stem)) => State::Corrupt,
                 Err(_) => continue,
             };
@@ -98,8 +119,8 @@ impl Vault {
     }
 
     /// Corrupt backups are never deleted and never count as a kept copy.
-    pub fn prune_backups(&self, folder: &Path, now: Timestamp, zone: &TimeZone, keep: Keep) -> Result<(), Error> {
-        let mut backups = self.backups(folder)?;
+    pub fn prune(&self, folder: &Path, now: Timestamp, zone: &TimeZone, keep: Keep) -> Result<(), Error> {
+        let mut backups = self.list(folder)?;
         backups.retain(|b| b.state != State::Corrupt);
         let taken: Vec<_> = backups.iter().map(|b| b.taken).collect();
         let expired = retention::expired(&taken, now, zone, keep);
@@ -141,25 +162,25 @@ mod tests {
     }
 
     fn states(vault: &Vault, dir: &TempDir) -> Vec<State> {
-        vault.backups(&dir.0).unwrap().into_iter().map(|b| b.state).collect()
+        vault.archive().unwrap().list(&dir.0).unwrap().into_iter().map(|b| b.state).collect()
     }
 
     #[test]
     fn a_backup_opens_on_its_own() {
         let dir = TempDir::new();
-        let vault = vault(&dir);
+        let mut vault = vault(&dir);
         let path = vault.back_up(&dir.0, at(0)).unwrap();
         #[cfg(unix)]
         assert_eq!(std::os::unix::fs::MetadataExt::mode(&fs::metadata(&path).unwrap()) & 0o777, 0o600);
         assert!(Vault::open(&path, PASSWORD).unwrap().items().unwrap() == vault.items().unwrap());
-        assert_eq!(vault.backups(&dir.0).unwrap(), [Backup { path, taken: at(0), state: State::Intact { entries: 2 } }]);
+        assert_eq!(vault.archive().unwrap().list(&dir.0).unwrap(), [Backup { path, taken: at(0), state: State::Intact { entries: 2 } }]);
         assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 2);
     }
 
     #[test]
     fn never_overwrites_a_backup() {
         let dir = TempDir::new();
-        let vault = vault(&dir);
+        let mut vault = vault(&dir);
         vault.back_up(&dir.0, at(0)).unwrap();
         assert!(matches!(vault.back_up(&dir.0, at(0)), Err(Error::File(_))));
         assert!(matches!(vault.back_up(&dir.0.join("missing"), at(0)), Err(Error::File(_))));
@@ -186,7 +207,7 @@ mod tests {
     #[test]
     fn ignores_other_vaults_in_the_same_folder() {
         let (dir, elsewhere) = (TempDir::new(), TempDir::new());
-        let (mine, other) = (vault(&dir), vault(&elsewhere));
+        let (mine, mut other) = (vault(&dir), vault(&elsewhere));
         other.back_up(&dir.0, at(0)).unwrap();
         fs::write(dir.0.join("work-20261222T120000Z.lacre"), "junk").unwrap();
         assert!(states(&mine, &dir).is_empty());
@@ -195,7 +216,7 @@ mod tests {
     #[test]
     fn pruning_spares_corrupt_files_and_other_vaults() {
         let (dir, elsewhere) = (TempDir::new(), TempDir::new());
-        let (mine, other) = (vault(&dir), vault(&elsewhere));
+        let (mut mine, mut other) = (vault(&dir), vault(&elsewhere));
         let hour = 3600;
         for h in [0, 1, 2] {
             mine.back_up(&dir.0, at(h * hour)).unwrap();
@@ -203,8 +224,8 @@ mod tests {
         let foreign = other.back_up(&dir.0, at(1)).unwrap();
         let corrupt = mine.back_up(&dir.0, at(3 * hour)).unwrap();
         fs::write(&corrupt, "junk").unwrap();
-        mine.prune_backups(&dir.0, at(100 * 24 * hour), &TimeZone::UTC, Keep::Year).unwrap();
-        let left: Vec<_> = mine.backups(&dir.0).unwrap().into_iter().map(|b| b.taken).collect();
+        mine.archive().unwrap().prune(&dir.0, at(100 * 24 * hour), &TimeZone::UTC, Keep::Year).unwrap();
+        let left: Vec<_> = mine.archive().unwrap().list(&dir.0).unwrap().into_iter().map(|b| b.taken).collect();
         assert_eq!(left, [at(3 * hour), at(2 * hour)]);
         assert!(foreign.exists() && corrupt.exists() && dir.vault().exists());
     }
