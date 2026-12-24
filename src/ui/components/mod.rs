@@ -1,6 +1,7 @@
 mod button;
 mod field;
 mod lock;
+mod lock_scene;
 mod logo;
 mod ring;
 mod secret;
@@ -10,7 +11,8 @@ mod toggles;
 
 pub use button::{Tone, button, disabled, icon_button};
 pub use field::{field, labeled, search_field};
-pub use lock::{Pin, PinState, TYPED, cut_key, key_cell, key_tip, lock_face, lock_row, typing_pins};
+pub use lock::{Pin, TYPED, cut_key, key_cell, key_tip, lock_face, lock_row};
+pub use lock_scene::{HEIGHT as LOCK_HEIGHT, lock_scene};
 pub use logo::logo;
 pub use ring::{key_link, key_ring};
 pub use secret::{closed_secret, filling_secret, open_secret};

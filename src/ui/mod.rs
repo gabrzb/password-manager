@@ -14,13 +14,14 @@ mod state;
 #[cfg(test)]
 mod tests;
 mod theme;
+mod unlocking;
 
 use rune::{
     App, AppSpec, Curve, Cx, Easing, El, KeyEvent, PowerEvent, QuitReason, QuitResponse, Transition, Tx, col, el, row,
     text,
 };
 
-use components::{icon_button, sidebar};
+use components::{icon_button, lock_scene, sidebar};
 use screens::{backup, create, dialogs, editor as editor_screen, entries, generator, home, login, preferences, security, trash, vaults};
 use state::{Page, Screen, State};
 use theme::{BODY, Palette};
@@ -30,14 +31,16 @@ use crate::core::settings::Theme;
 const SHUTDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
 const MIN_SIZE: (f32, f32) = (1100.0, 660.0);
 
+const DISSOLVE: f32 = 0.22;
+
 static FONTS: &[&[u8]] = &[include_bytes!("../../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf")];
 
 pub fn run() {
     rune::set_app_id("app.keepo.Keepo");
     App::new(spec())
-        .on_key_capture(|state, _, _| {
+        .on_key_capture(|state, _, tx| {
             state.touch();
-            false
+            state.skip_unlocking(tx)
         })
         .on_visibility(|state, visible, tx| {
             if !visible {
@@ -71,11 +74,12 @@ fn spec() -> AppSpec<State> {
             state.jobs.waker = Some(waker);
             state.read_start();
         }),
-        poll: Some(|state, _, tx| {
+        poll: Some(|state, clock, tx| {
             let finished = state.finish_jobs(tx);
             let followed = state.follow_backup(tx);
             let stretching = state.session.as_mut().is_some_and(|session| session.stretch(tx));
-            state.tick(tx) || finished || followed || stretching
+            let turning = state.turn_lock(clock, tx);
+            state.tick(tx) || turning || finished || followed || stretching
         }),
         on_key: Some(shortcut),
         #[cfg(feature = "inspect")]
@@ -128,7 +132,10 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         })
         .child(match (state.screen, &state.session) {
             (Screen::Create, _) => dissolve("create-screen", create::view(state)),
-            (Screen::Login, _) => dissolve("login-screen", login::view(state, cx)),
+            (Screen::Login, _) => {
+                let leave = if state.opening.is_some() { 0.001 } else { DISSOLVE };
+                dissolve_in(leave, "login-screen", login::view(state, cx))
+            }
             (Screen::Page(page), Some(session)) => {
                 let content = if state.editor.active {
                     editor_screen::view(state, session)
@@ -156,6 +163,16 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
             }
             _ => dissolve("vaults-screen", vaults::view(state)),
         });
+    if state.session.is_some() && state.unlocking.covers_page() {
+        let (width, height) = cx.window_size();
+        root = root.child(
+            lock_scene(width, height, &state.unlocking.pose())
+                .absolute(0.0, 0.0)
+                .on_press(|s: &mut State, tx: &mut Tx| {
+                    s.skip_unlocking(tx);
+                }),
+        );
+    }
     if let (Some(dialog), Some(session)) = (&state.dialog, &state.session) {
         root = root.child(dialogs::view(state, session, dialog));
     } else if let Some(notice) = &state.notice {
@@ -165,13 +182,17 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
 }
 
 fn dissolve(key: &str, content: El) -> El {
+    dissolve_in(DISSOLVE, key, content)
+}
+
+fn dissolve_in(leave: f32, key: &str, content: El) -> El {
     let enter = Curve::tween(0.001, Easing::LINEAR);
     col()
         .key(key)
         .w_full()
         .h_full()
         .transition(Transition::opacity())
-        .transition_motion(enter, Curve::tween(0.22, Easing::EASE_IN_OUT))
+        .transition_motion(enter, Curve::tween(leave, Easing::EASE_IN_OUT))
         .child(content)
 }
 

@@ -17,13 +17,14 @@ use crate::core::vault::retention::Keep;
 struct App {
     rt: Runtime<State>,
     dir: TempDir,
+    clock: f64,
 }
 
 impl App {
     fn new() -> Self {
         let dir = TempDir::new();
         let state = State { settings_path: Some(dir.0.join("settings.json")), ..State::default() };
-        let mut app = App { rt: Runtime::new(state, view, (1280.0, 760.0), Env::new(true, 1.0)), dir };
+        let mut app = App { rt: Runtime::new(state, view, (1280.0, 760.0), Env::new(true, 1.0)), dir, clock: 0.0 };
         app.frame();
         app
     }
@@ -48,17 +49,33 @@ impl App {
 
     fn settle(&mut self) {
         let start = Instant::now();
-        let poll = spec().poll.unwrap();
         loop {
-            self.rt.update(move |s, tx| {
-                poll(s, 0.0, tx);
-            });
+            self.poll();
             self.frame();
-            if self.state().jobs.running == 0 && self.state().opening.is_none() {
+            let state = self.state();
+            if state.jobs.running == 0 && state.opening.is_none() && !state.unlocking.covers_page() {
                 return;
             }
             assert!(start.elapsed() < Duration::from_secs(30), "a job never finished");
             std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn poll(&mut self) {
+        let poll = spec().poll.unwrap();
+        self.clock += 0.02;
+        let clock = self.clock;
+        self.rt.update(move |s, tx| {
+            poll(s, clock, tx);
+        });
+    }
+
+    fn unlock_until_it_turns(&mut self) {
+        self.type_into("password", PASSWORD);
+        self.press(Key::Enter);
+        while self.state().opening.is_none() {
+            self.poll();
+            std::thread::sleep(Duration::from_millis(2));
         }
     }
 
@@ -545,17 +562,17 @@ fn still(app: &mut App) {
 }
 
 #[test]
-fn a_typed_character_raises_its_pin() {
+fn typing_slides_the_key_in_and_reduced_motion_puts_it_in_place() {
     for reduced in [false, true] {
         let mut app = App::open(Vec::new());
         app.click("lock");
         if reduced {
             still(&mut app);
         }
-        app.click("password");
-        app.rt.key(KeyEvent { key: Key::Text("a".into()), mods: Mods::default() });
-        let film = app.film("driver-0", 12);
-        assert_eq!(steps(&film, 1) > 3, !reduced, "{film:?}");
+        app.type_into("password", "a");
+        app.poll();
+        let key = app.state().unlocking.pose().key;
+        assert!(key > 0.0 && (key == 1.0) == reduced, "{key}");
     }
 }
 
@@ -563,31 +580,48 @@ fn a_typed_character_raises_its_pin() {
 fn the_right_password_turns_the_lock_before_the_vault_shows() {
     let mut app = App::open(Vec::new());
     app.click("lock");
-    app.type_into("password", PASSWORD);
-    app.press(Key::Enter);
-    let poll = spec().poll.unwrap();
-    while app.state().opening.is_none() {
-        app.rt.update(move |s, tx| {
-            poll(s, 0.0, tx);
-        });
-        std::thread::sleep(Duration::from_millis(2));
+    app.unlock_until_it_turns();
+    for _ in 0..25 {
+        app.poll();
     }
-    let film = app.film("cylinder", 25);
-    assert!(steps(&film, 0) > 3, "{film:?}");
+    assert!(app.state().unlocking.pose().turn > 1.0);
     assert_eq!(app.state().screen, Screen::Login);
     app.settle();
     assert_eq!(app.state().screen, Screen::Page(Page::Home));
+    assert!(app.state().unlocking.arriving() > 0.0, "the big key is still on its way");
 
     app.click("lock");
     still(&mut app);
     app.type_into("password", PASSWORD);
     app.press(Key::Enter);
     while app.state().jobs.running > 0 {
-        app.rt.update(move |s, tx| {
-            poll(s, 0.0, tx);
-        });
+        app.poll();
     }
     assert!(app.state().session.is_some(), "reduced motion opens at once");
+}
+
+#[test]
+fn a_click_or_a_key_skips_the_unlocking() {
+    let mut app = App::open(Vec::new());
+    app.click("lock");
+    app.unlock_until_it_turns();
+    app.frame();
+    app.click("lock-scene");
+    assert_eq!(app.state().screen, Screen::Page(Page::Home));
+    assert!(!app.state().unlocking.covers_page());
+
+    app.click("lock");
+    app.unlock_until_it_turns();
+    while app.state().session.is_none() {
+        app.poll();
+    }
+    app.frame();
+    assert!(app.state().unlocking.covers_page());
+    app.rt.update(|s, tx| {
+        assert!(s.skip_unlocking(tx) && !s.skip_unlocking(tx), "later keys reach the page");
+    });
+    app.frame();
+    assert!(app.rt.find("lock-scene").is_none());
 }
 
 #[test]
@@ -603,14 +637,7 @@ fn a_vault_never_opens_after_the_computer_locks() {
     assert_eq!(app.state().screen, Screen::Login);
     assert!(app.state().form.password.text.is_empty());
 
-    app.type_into("password", PASSWORD);
-    app.press(Key::Enter);
-    let poll = spec().poll.unwrap();
-    while app.state().opening.is_none() {
-        app.rt.update(move |s, tx| {
-            poll(s, 0.0, tx);
-        });
-    }
+    app.unlock_until_it_turns();
     app.rt.update(|s, tx| s.computer_locked(tx));
     app.settle();
     assert!(app.state().session.is_none());
@@ -633,14 +660,7 @@ fn a_vault_never_opens_after_the_computer_locks() {
 fn leaving_while_the_lock_turns_forgets_the_vault() {
     let mut app = App::open(Vec::new());
     app.click("lock");
-    app.type_into("password", PASSWORD);
-    app.press(Key::Enter);
-    let poll = spec().poll.unwrap();
-    while app.state().opening.is_none() {
-        app.rt.update(move |s, tx| {
-            poll(s, 0.0, tx);
-        });
-    }
+    app.unlock_until_it_turns();
     app.click("other");
     app.settle();
     assert!(app.state().session.is_none() && !app.state().busy);

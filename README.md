@@ -26,7 +26,7 @@ It is at version 0.1.0, has had no external audit and has no installer yet, so y
 
 | Unlocking | Generator | Security |
 | --- | --- | --- |
-| ![Unlock screen, with one lock pin for each character typed](assets/screenshots/login.png) | ![Generator, with the new password drawn as the cuts of a key](assets/screenshots/generator.png) | ![Security screen, listing the passwords that need attention](assets/screenshots/security.png) |
+| ![Unlock screen, with a key that pushes one more lock pin for each character typed](assets/screenshots/login.png) | ![Generator, with the new password drawn as the cuts of a key](assets/screenshots/generator.png) | ![Security screen, listing the passwords that need attention](assets/screenshots/security.png) |
 
 ## Installation
 

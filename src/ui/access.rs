@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use jiff::{SignedDuration, Timestamp};
 use rune::{FileDialogOptions, Tx};
@@ -7,11 +7,11 @@ use zeroize::Zeroizing;
 
 use super::editor::Editor;
 use super::state::{Form, Screen, Session, State, fresh_id};
+use super::unlocking::Unlocking;
 use crate::core::{crypto, keyfile};
 use crate::core::model::{Item, Kind};
 use crate::core::vault::{EXTENSIONS, Error, Vault};
 
-const TURN: Duration = Duration::from_millis(320);
 const FREE_ATTEMPTS: u32 = 3;
 const LONGEST_WAIT: u32 = 30;
 
@@ -60,8 +60,9 @@ impl State {
                     Ok(session) if state.still.get() => state.enter(session),
                     Ok(session) => {
                         state.busy = true;
-                        state.opening = Some((session, Instant::now() + TURN));
-                        tx.animated();
+                        state.opening = Some(session);
+                        state.unlocking.open(state.typed());
+                        tx.wake_after(Duration::ZERO);
                     }
                     Err(Error::Crypto(crypto::Error::Unopened)) => state.refuse(tx),
                     Err(e) => state.fail(e.to_string()),
@@ -71,10 +72,47 @@ impl State {
         tx.request_poll();
     }
 
+    pub fn typed(&self) -> usize {
+        self.form.password.text.chars().count()
+    }
+
+    pub fn turn_lock(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        let moving = self.unlocking.step(clock, self.typed(), self.still.get());
+        if self.opening.is_some() && self.still.get() {
+            return self.skip_unlocking(tx);
+        }
+        if self.unlocking.ready_to_enter()
+            && let Some(session) = self.opening.take()
+        {
+            let film = std::mem::take(&mut self.unlocking);
+            self.enter(session);
+            self.unlocking = film;
+        }
+        if moving {
+            tx.wake_after(Duration::ZERO);
+        }
+        moving
+    }
+
+    /// Lands on the vault at once. Tells whether there was anything to skip.
+    pub fn skip_unlocking(&mut self, tx: &mut Tx) -> bool {
+        if let Some(session) = self.opening.take() {
+            self.enter(session);
+        } else if self.session.is_some() && self.unlocking.covers_page() {
+            self.unlocking = Unlocking::default();
+        } else {
+            return false;
+        }
+        tx.request_poll();
+        true
+    }
+
     fn refuse(&mut self, tx: &mut Tx) {
         tx.animated();
         self.failures += 1;
         self.login_failed = true;
+        self.unlocking.refuse(self.typed());
+        tx.wake_after(Duration::ZERO);
         self.form.password.clear();
         self.retry_at = Timestamp::now() + SignedDuration::from_secs(wait(self.failures).into());
         tx.focus("password", false);
@@ -241,17 +279,6 @@ impl State {
     pub fn tick(&mut self, tx: &mut Tx) -> bool {
         let now = Timestamp::now();
         let mut changed = false;
-        if let Some((_, due)) = &self.opening {
-            let left = due.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                let session = self.opening.take().map(|(session, _)| session);
-                session.into_iter().for_each(|session| self.enter(session));
-                tx.animated();
-                changed = true;
-            } else {
-                tx.wake_after(left);
-            }
-        }
         if self.session.is_some() {
             if now < self.last_activity {
                 self.last_activity = now;

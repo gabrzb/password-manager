@@ -1,6 +1,6 @@
-use rune::{Cx, El, Tx, col, row, text};
+use rune::{Curve, Cx, El, Tx, col, el, row, text};
 
-use crate::ui::components::{PinState, Side, Tone, button, disabled, field, typing_pins};
+use crate::ui::components::{LOCK_HEIGHT, Side, Tone, button, disabled, field, lock_scene};
 use crate::ui::format;
 use crate::ui::icons;
 use crate::ui::state::{Screen, State};
@@ -8,8 +8,7 @@ use crate::ui::theme::{self, BODY, DISPLAY, TITLE};
 
 pub fn view(state: &State, cx: &mut Cx<State>) -> El {
     let (width, height) = cx.window_size();
-    let typed = state.form.password.text.chars().count();
-    let failed = state.login_failed && typed == 0;
+    let failed = state.login_failed && state.typed() == 0;
     let wait = state.seconds_to_retry();
     let wrong = if state.needs_key_file { "Senha ou arquivo-chave incorreto" } else { "Senha incorreta" };
     let message = if wait > 0 {
@@ -19,11 +18,13 @@ pub fn view(state: &State, cx: &mut Cx<State>) -> El {
     } else {
         format::short_path(&state.path)
     };
-    let pins = match (state.opening.is_some(), failed) {
-        (true, _) => typing_pins(width, height * 0.64, typed, PinState::Open),
-        (_, true) => typing_pins(width, height * 0.64, 9, PinState::Refused),
-        _ => typing_pins(width, height * 0.64, typed, PinState::Typing),
-    };
+    let pose = state.unlocking.pose();
+    let mut scene = lock_scene(width, height, &pose).absolute(0.0, 0.0);
+    if state.opening.is_some() {
+        scene = scene.on_press(|s: &mut State, tx: &mut Tx| {
+            s.skip_unlocking(tx);
+        });
+    }
     let unlock = |s: &mut State, tx: &mut Tx| s.unlock(tx);
     let open = button(Tone::PrimaryOnIdentity, "open", None, if state.busy { "Abrindo" } else { "Abrir" }).w(120.0).h(48.0);
     let open = if state.busy || wait > 0 { disabled(open) } else { open.on_press(unlock) };
@@ -89,7 +90,16 @@ pub fn view(state: &State, cx: &mut Cx<State>) -> El {
                 .live_region(rune::LiveRegion::Polite)
                 .wrap(),
         );
-    col().w_full().h_full().fill(theme::surface_identity()).child(pins).child(
-        row().grow(1.0).w_full().px((width * 0.09).min(120.0)).gap(64.0).center_y().child(vault).child(form),
-    )
+    let form = row()
+        .key("login-row")
+        .absolute(0.0, height * LOCK_HEIGHT)
+        .size(width, height * (1.0 - LOCK_HEIGHT))
+        .px((width * 0.09).min(120.0))
+        .gap(64.0)
+        .center_y()
+        .opacity(1.0 - (pose.swing * 1.4).min(1.0))
+        .opacity_motion(Curve::Instant)
+        .child(vault)
+        .child(form);
+    el().w_full().h_full().child(scene).child(form)
 }
