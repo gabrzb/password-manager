@@ -594,6 +594,28 @@ mod tests {
     }
 
     #[test]
+    fn no_damaged_byte_passes_as_another_vault() {
+        let dir = TempDir::new();
+        let mut vault = Vault::create_with(&dir.vault(), PASSWORD, LIGHT).unwrap();
+        vault.apply(&[([1; 16], login("A", "one")), ([2; 16], login("B", "two"))], &[]).unwrap();
+        let items = vault.items().unwrap();
+        let key = vault.key.clone();
+        drop(vault);
+        let good = fs::read(dir.vault()).unwrap();
+        let mut refused = 0;
+        for i in (0..good.len()).step_by(7) {
+            let mut bad = good.clone();
+            bad[i] ^= 1 << (i % 8);
+            fs::write(dir.vault(), &bad).unwrap();
+            match connect_read_only(&dir.vault()).and_then(|connection| read_items(&connection, &key)) {
+                Ok(read) => assert!(read == items, "byte {i}"),
+                Err(_) => refused += 1,
+            }
+        }
+        assert!(refused > 70, "{refused}");
+    }
+
+    #[test]
     fn a_planted_trigger_never_runs() {
         let dir = TempDir::new();
         let mut vault = Vault::create_with(&dir.vault(), PASSWORD, LIGHT).unwrap();
