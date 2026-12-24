@@ -36,7 +36,7 @@ jobs:
       - run: cargo test --locked
       - run: cargo build --release --locked
 
-  # Rune draws on phones, but Keepo has no phone package yet: these jobs only prove it compiles.
+  # The phone jobs only prove that it compiles: nothing is packaged here.
   ios:
     name: iOS
     runs-on: macos-latest
@@ -70,7 +70,7 @@ jobs:
           test -x "$cc"
           echo "CC_${TARGET//-/_}=$cc" >> "$GITHUB_ENV"
           echo "AR_${TARGET//-/_}=$bin/llvm-ar" >> "$GITHUB_ENV"
-      - run: cargo check --locked --target ${{ matrix.target }}
+      - run: cargo check --locked --workspace --target ${{ matrix.target }}
 
   offline:
     name: No network crates

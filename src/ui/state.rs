@@ -11,6 +11,7 @@ use zeroize::Zeroizing;
 
 use super::dialog::Dialog;
 use super::editor::Editor;
+use super::files;
 use super::jobs::Jobs;
 use super::unlocking::Unlocking;
 use crate::core::crypto;
@@ -44,6 +45,8 @@ pub struct Notice {
 pub struct State {
     pub settings: Settings,
     pub settings_path: Option<PathBuf>,
+    /// Set only on Android: vaults live there, because its file windows give no paths.
+    pub app_folder: Option<PathBuf>,
     pub screen: Screen,
     pub path: PathBuf,
     pub session: Option<Session>,
@@ -137,6 +140,7 @@ impl Default for State {
         State {
             settings: Settings::default(),
             settings_path: None,
+            app_folder: None,
             screen: Screen::Vaults,
             path: PathBuf::new(),
             session: None,
@@ -165,12 +169,14 @@ impl Default for State {
 
 impl State {
     pub fn load() -> Self {
+        let app_folder = files::app_folder();
         if cfg!(feature = "inspect") {
-            return State::default();
+            return State { app_folder, ..State::default() };
         }
-        let settings_path = Settings::default_path();
+        let settings_path =
+            app_folder.as_ref().map(|folder| folder.join("settings.json")).or_else(Settings::default_path);
         let settings = settings_path.as_deref().map(Settings::load).unwrap_or_default();
-        State { settings, settings_path, ..State::default() }
+        State { settings, settings_path, app_folder, ..State::default() }
     }
 
     pub fn save_settings(&mut self) {

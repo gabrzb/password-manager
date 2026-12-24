@@ -334,7 +334,7 @@ fn imports_a_csv_after_showing_the_numbers() {
     let mut app = App::open(demo::items());
     let csv = app.dir.0.join("chrome.csv");
     fs::write(&csv, "name,url,username,password,note\nNovo,https://novo.example,ana,Zk4!uT8p-Wm3xQ,\n").unwrap();
-    app.rt.update(move |s, _| s.read_csv(csv));
+    app.rt.update(move |s, _| s.read_csv(rune::FileHandle::from_path(csv)));
     app.settle();
     assert_eq!(app.state().session.as_ref().unwrap().total(None), 9);
     app.click("dialog-confirm");
@@ -1100,4 +1100,54 @@ fn the_bolt_slides_to_the_row_of_the_current_page() {
     app.rt.pointer_up(x, y);
     let film = app.film("bolt", 20);
     assert!(steps(&film, 1) > 3, "{film:?}");
+}
+
+#[test]
+fn without_file_paths_a_vault_is_created_copied_out_and_brought_back() {
+    let mut app = App::new();
+    let (phone, outside) = (app.dir.0.join("app"), app.dir.0.join("Casa copiada.keepo"));
+    fs::create_dir(&phone).unwrap();
+    let folder = phone.clone();
+    app.rt.update(move |s, tx| {
+        s.app_folder = Some(folder);
+        s.show(Screen::Create);
+        s.form.name = TextEdit::new("Casa");
+        s.form.new = TextEdit::new(PASSWORD).secure();
+        s.form.repeat = TextEdit::new(PASSWORD).secure();
+        s.create(tx);
+    });
+    app.settle();
+    assert_eq!(app.state().path, phone.join("Casa.keepo"));
+
+    fs::write(&outside, "").unwrap();
+    let copy = rune::FileHandle::from_path(&outside);
+    app.rt.update(move |s, _| s.save_copy(copy));
+    app.settle();
+    assert_eq!(app.notice(), "Cópia gravada");
+
+    let (copy, folder) = (rune::FileHandle::from_path(&outside), phone.clone());
+    app.rt.update(move |s, tx| {
+        s.go(Screen::Login, tx);
+        s.bring_vault(copy, folder);
+    });
+    app.settle();
+    assert_eq!(app.state().path, phone.join("Casa copiada.keepo"));
+    app.type_into("password", PASSWORD);
+    app.press(Key::Enter);
+    app.settle();
+    assert!(app.state().session.is_some());
+
+    let folder = phone.clone();
+    let taken = rune::FileHandle::from_bytes("Casa.keepo", b"other".to_vec());
+    let before = fs::read(phone.join("Casa.keepo")).unwrap();
+    app.rt.update(move |s, _| s.bring_vault(taken, folder));
+    assert!(app.notice().contains("Já existe"));
+    assert_eq!(fs::read(phone.join("Casa.keepo")).unwrap(), before);
+
+    let junk = rune::FileHandle::from_bytes("foto.jpg", b"not a vault".to_vec());
+    let folder = phone.clone();
+    app.rt.update(move |s, _| s.bring_vault(junk, folder));
+    app.settle();
+    assert!(app.state().notice.as_ref().unwrap().error);
+    assert_eq!(fs::read_dir(&phone).unwrap().count(), 2);
 }

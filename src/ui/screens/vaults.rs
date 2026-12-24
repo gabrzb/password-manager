@@ -63,7 +63,10 @@ pub fn view(state: &State, cx: &mut Cx<State>) -> El {
         .child(el().grow(1.0))
         .child(text(title).font(DISPLAY).color(theme::text_on_identity()).mb(if first { 12.0 } else { 32.0 }))
         .child(if first {
-            text("O cofre é um arquivo cifrado que fica só neste computador. A senha dele não tem recuperação.")
+            text(format!(
+                "O cofre é um arquivo cifrado que fica só neste {}. A senha dele não tem recuperação.",
+                if state.app_folder.is_some() { "aparelho" } else { "computador" }
+            ))
                 .font(BODY)
                 .color(theme::text_on_identity_muted())
                 .wrap()

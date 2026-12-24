@@ -4,7 +4,7 @@ use std::io::Read;
 use std::path::PathBuf;
 
 use jiff::Timestamp;
-use rune::{FileDialogOptions, Tx};
+use rune::{FileDialogOptions, FileHandle, Tx};
 use zeroize::Zeroizing;
 
 use super::editor::Editor;
@@ -324,24 +324,24 @@ impl State {
             filters: vec![("Senhas em CSV".into(), vec!["csv".into()])],
             ..Default::default()
         };
-        tx.open_file(options, |state: &mut State, result, _| match result {
-            Ok(Some(path)) => state.read_csv(path),
+        tx.pick_file(options, |state: &mut State, result, _| match result {
+            Ok(Some(file)) => state.read_csv(file),
             Ok(None) => {}
             Err(e) => state.fail(format!("Não foi possível abrir a janela de arquivos: {e}")),
         });
     }
 
-    pub fn read_csv(&mut self, path: PathBuf) {
+    pub fn read_csv(&mut self, file: FileHandle) {
         let Some(session) = &self.session else { return };
         let items = session.items.clone();
         self.busy = true;
         self.run(
             move || -> Result<Plan, String> {
                 let mut bytes = Zeroizing::new(Vec::new());
-                let file = fs::File::open(&path).map_err(|e| format!("Não foi possível ler o arquivo: {e}"))?;
-                if file.metadata().is_ok_and(|meta| meta.len() > LARGEST_CSV) {
+                if file.size().is_some_and(|size| size > LARGEST_CSV) {
                     return Err("Este arquivo é grande demais para uma lista de senhas".into());
                 }
+                let file = file.reader().map_err(|e| format!("Não foi possível ler o arquivo: {e}"))?;
                 file.take(LARGEST_CSV).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
                 let parsed = import::parse(&bytes, Timestamp::now().as_second()).map_err(|e| e.to_string())?;
                 import::plan(parsed, &items).map_err(|e| e.to_string())
