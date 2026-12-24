@@ -36,7 +36,15 @@ fn grade(password: &str) -> Grade {
 }
 
 pub fn strength(items: &[(Id, Item)]) -> Strength {
-    items.iter().filter_map(|(id, item)| Some((*id, grade(password(item)?.1)))).collect()
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let rate = |part: &[(Id, Item)]| -> Vec<_> {
+        part.iter().filter_map(|(id, item)| Some((*id, grade(password(item)?.1)))).collect()
+    };
+    std::thread::scope(|scope| {
+        let parts: Vec<_> =
+            items.chunks(items.len().div_ceil(threads).max(1)).map(|part| scope.spawn(move || rate(part))).collect();
+        parts.into_iter().flat_map(|part| part.join().expect("rating a password never panics")).collect()
+    })
 }
 
 /// `now` in Unix seconds dates the passwords; without it their age is ignored.
