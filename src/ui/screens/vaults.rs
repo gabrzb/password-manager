@@ -1,11 +1,14 @@
-use rune::{El, ScrollSpec, Tx, col, el, row, text};
+use rune::{Cx, El, ScrollSpec, Tx, col, el, row, text};
 
-use crate::ui::components::{Tone, button, lock_face, logo};
+use crate::ui::components::{Tone, button, logo, padlock};
 use crate::ui::format;
 use crate::ui::state::{Screen, State};
 use crate::ui::theme::{self, BODY, DISPLAY, TITLE};
 
-pub fn view(state: &State) -> El {
+const SIDE: f32 = 540.0;
+
+pub fn view(state: &State, cx: &mut Cx<State>) -> El {
+    let (width, height) = cx.window_size();
     let title = if state.settings.vaults.is_empty() { "Crie seu cofre" } else { "Escolha um cofre" };
     let mut list = col().key("vaults").gap(8.0);
     for (index, vault) in state.settings.vaults.iter().enumerate() {
@@ -46,7 +49,7 @@ pub fn view(state: &State) -> El {
     let first = state.settings.vaults.is_empty();
     let left = col()
         .key("vault-side")
-        .w(540.0)
+        .w(SIDE)
         .h_full()
         .pt(40.0)
         .pb(40.0)
@@ -85,6 +88,6 @@ pub fn view(state: &State) -> El {
         .h_full()
         .clip_soft(0.0)
         .fill(theme::surface_secret())
-        .child(lock_face(900.0).absolute(520.0, -70.0))
+        .child(padlock(width - SIDE, height, first).absolute(SIDE, 0.0))
         .child(left)
 }

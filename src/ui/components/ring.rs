@@ -54,7 +54,7 @@ pub fn key_on_ring(teeth: usize, height: f32, room: f32) -> El {
     }
     edge.push(at(start - 4.0, valley));
     let shoulder = [44.0 * unit, 11.0 * unit, 4.0 * unit, 18.0 * unit];
-    let ink = theme::pin_secret();
+    let ink = theme::key_on_secret();
     let shape = Shape::new()
         .fill_path(&disc(4.0, 4.5), theme::surface_identity())
         .fill_path(&Path::new().polygon(edge), ink)

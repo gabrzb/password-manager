@@ -131,7 +131,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
             tx.live_only();
         })
         .child(match (state.screen, &state.session) {
-            (Screen::Create, _) => dissolve("create-screen", create::view(state)),
+            (Screen::Create, _) => dissolve("create-screen", create::view(state, cx)),
             (Screen::Login, _) => {
                 let leave = if state.opening.is_some() { 0.001 } else { DISSOLVE };
                 dissolve_in(leave, "login-screen", login::view(state, cx))
@@ -161,7 +161,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
                     .child(col().key("page").role("main").grow(1.0).min_w(0.0).h_full().child(shown));
                 dissolve("vault-screen", page)
             }
-            _ => dissolve("vaults-screen", vaults::view(state)),
+            _ => dissolve("vaults-screen", vaults::view(state, cx)),
         });
     if state.session.is_some() && state.unlocking.covers_page() {
         let (width, height) = cx.window_size();
