@@ -48,7 +48,7 @@ pub fn view(state: &State) -> El {
     };
     let first = state.settings.vaults.is_empty();
     let side = if compact {
-        col().w_full().grow(1.0).min_h(0.0).pt(24.0).pb(24.0).pl(16.0)
+        col().w_full().h_full().pt(24.0).pb(24.0).pl(16.0)
     } else {
         col().w(VAULT_SIDE).h_full().pt(40.0).pb(40.0).pl(48.0)
     };
@@ -79,13 +79,7 @@ pub fn view(state: &State) -> El {
         )
         .child(el().grow(1.0));
     if compact {
-        let above = (height * 0.4).round();
-        return col()
-            .w_full()
-            .h_full()
-            .fill(theme::surface_secret())
-            .children((!layout::short()).then(|| padlock(width, above)))
-            .child(left);
+        return left;
     }
     el().w_full()
         .h_full()
