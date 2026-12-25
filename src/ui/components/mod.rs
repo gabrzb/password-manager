@@ -18,7 +18,7 @@ pub use button::{Tone, button, disabled, icon_button, round_button};
 pub use corridor::{Frame, Place, corridor, places};
 pub use dial::{Dial, Scale};
 pub use field::{DOTS, field, labeled, search_field};
-pub use login_lock::LoginLock;
+pub use login_lock::{LoginLock, UNDER_PLACE};
 pub use logo::logo;
 pub use padlock::{VAULT_SIDE, padlock};
 pub use pins::{Pin, VaultLock};
