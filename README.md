@@ -4,7 +4,7 @@
 
 A desktop password manager that works offline. Passwords, notes and Wi-Fi networks live in one encrypted file, wherever you choose to keep it. There is no account and no server.
 
-![Keepo's password list, grouped by folder, each one a key with a tooth for every character, with warnings for repeated and very common passwords](assets/screenshots/passwords.png)
+![Keepo's password list, grouped by folder, with warnings for repeated and very common passwords, beside an open entry whose key has one mark for every character](assets/screenshots/passwords.png)
 
 > [!WARNING]
 > There is no password recovery. If you forget the vault password, or lose the key file when the vault requires one, you lose access to everything, including the backups.
@@ -26,7 +26,7 @@ It is at version 0.1.0, has had no external audit and has no installer yet, so y
 
 | Unlocking | Generator | Security |
 | --- | --- | --- |
-| ![Unlock screen, with a key that pushes one more lock pin for each character typed](assets/screenshots/login.png) | ![Generator, with a safe dial that has one mark for each character](assets/screenshots/generator.png) | ![Security screen, listing the passwords that need attention](assets/screenshots/security.png) |
+| ![Unlock screen, with a key that pushes one more lock pin for each character typed](assets/screenshots/login.png) | ![Generator, with a safe dial that has one mark for each character](assets/screenshots/generator.png) | ![Security screen, where entries with the same password hang from one key](assets/screenshots/security.png) |
 
 ## Installation
 
@@ -136,7 +136,7 @@ cargo test --locked
 The `inspect` feature adds ready-made scenes with a fictional vault. The images in this README come from them:
 
 ```sh
-cargo run --features inspect -- --scene passwords --snap assets/screenshots/passwords.png
+cargo run --features inspect -- --scene one-time-code --snap assets/screenshots/passwords.png
 ```
 
 The scenes are in [`src/ui/demo.rs`](src/ui/demo.rs). Do not enable `inspect` in builds you use with real data, because it opens an inspection socket.
