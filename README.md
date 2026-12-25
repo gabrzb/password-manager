@@ -197,7 +197,7 @@ gh secret set ANDROID_STORE_PASS
 gh secret set ANDROID_KEY_ALIAS --body keepo
 ```
 
-Commit `android/signing-cert.sha256` before the first tag. Keep a copy of the key and its password outside GitHub: without them nobody can update the app without losing the vault.
+Commit `android/signing-cert.sha256`: `release.sh` refuses to run without it. Keep a copy of the key and its password outside GitHub: without them nobody can update the app without losing the vault.
 
 ## Credits
 

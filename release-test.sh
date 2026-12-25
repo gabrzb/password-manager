@@ -36,6 +36,8 @@ set_line 'versionCode="[^"]*"' 'versionCode="1"' android/AndroidManifest.xml
 awk '/^## \[/ { skip = !/^## \[Unreleased\]/ } !skip { print }
     /^## \[Unreleased\]/ { print "\n- First release entry." }' "$tmp/changelog" >CHANGELOG.md
 cargo update --workspace --offline -q
+cert=android/signing-cert.sha256
+rm -f "$cert"
 git add -A
 git commit -qm 'test: start'
 
@@ -64,6 +66,20 @@ add_entry() {
     cat "$tmp/edit" >CHANGELOG.md
     git commit -qam 'test: entry'
 }
+
+# A made-up fingerprint: release.sh only checks its format.
+fingerprint=$(printf '%064d' 0)
+refuses 'a missing signing certificate' 0.1.0
+echo "$fingerprint" >"$cert"
+refuses 'an untracked signing certificate' 0.1.0
+for bad in "${fingerprint:1}" "${fingerprint:1}A" "$fingerprint"$'\n'"$fingerprint"; do
+    echo "$bad" >"$cert"
+    git add "$cert"
+    git commit -qm 'test: malformed certificate'
+    refuses 'a malformed signing certificate' 0.1.0
+done
+echo "$fingerprint" >"$cert"
+git commit -qam 'test: certificate'
 
 refuses 'a version below the current one' 0.0.9
 
