@@ -715,7 +715,7 @@ fn rows_slide_in_from_the_edge_and_folders_stretch() {
 }
 
 #[test]
-fn the_backup_pin_fills_up() {
+fn a_running_backup_fills_its_line() {
     let mut app = App::open(demo::items());
     let folder = app.dir.0.join("backups");
     fs::create_dir(&folder).unwrap();
@@ -737,6 +737,26 @@ fn the_backup_pin_fills_up() {
     let film = app.film("filled", 30);
     assert!(steps(&film, 2) > 3, "{film:?}");
     assert_eq!(app.state().session.as_ref().unwrap().backup_shown, 16);
+}
+
+#[test]
+fn choosing_a_copy_moves_its_restore_button() {
+    use crate::core::vault::backup::{Backup, State as Copy};
+    let mut app = App::open(demo::items());
+    let folder = app.dir.0.clone();
+    let taken = |hours: i64| Timestamp::from_second(1_790_000_000).unwrap() - SignedDuration::from_hours(hours);
+    app.rt.update(move |s, tx| {
+        s.settings.remember(&s.path.clone()).backup_folder = Some(folder);
+        s.go(Screen::Page(Page::Backup), tx);
+        let copy = |hours: i64| Backup { path: "x".into(), taken: taken(hours), state: Copy::Intact { entries: 1 } };
+        s.session.as_mut().unwrap().backups = Some(vec![copy(48), copy(0), copy(24)]);
+    });
+    app.frame();
+    let row = |hours: i64, part: &str| format!("backup-{}{part}", taken(hours).as_second());
+    assert!(app.rt.find(&row(0, "/restore")).is_some(), "the newest copy is in front");
+    app.click(&row(24, ""));
+    assert!(app.rt.find(&row(24, "/restore")).is_some() && app.rt.find(&row(0, "/restore")).is_none());
+    assert!(app.rt.find(&row(0, "")).unwrap().1 < app.rt.find(&row(24, "")).unwrap().1);
 }
 
 #[test]

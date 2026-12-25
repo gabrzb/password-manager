@@ -153,12 +153,23 @@ pub static SCENES: &[(&str, fn(&mut State))] = &[
     ("backup", |s| {
         open(s, Page::Backup);
         s.settings.remember(&s.path.clone()).backup_folder = Some("/run/media/marina/HD externo".into());
+        s.session.as_mut().unwrap().backups = Some(Vec::new());
     }),
     ("autobackup", |s| {
         open(s, Page::Backup);
         let known = s.settings.remember(&s.path.clone());
         known.backup_folder = Some("/run/media/marina/HD externo".into());
         known.automatic_backup = true;
+        let session = s.session.as_mut().unwrap();
+        session.backups = Some(copies(&[0, 1, 2, 3, 4, 5, 6, 11, 18]));
+        session.next_backup_check = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1);
+    }),
+    ("manycopies", |s| {
+        open(s, Page::Backup);
+        s.settings.remember(&s.path.clone()).backup_folder = Some("/run/media/marina/HD externo".into());
+        let session = s.session.as_mut().unwrap();
+        session.backups = Some(copies(&[0, 1, 2, 3, 4, 5, 6, 9, 16, 23, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300]));
+        session.backup_open = session.backups.as_ref().unwrap().get(3).map(|copy| copy.taken);
     }),
     ("nobackup", |s| open(s, Page::Backup)),
     ("security", |s| open(s, Page::Security)),
@@ -249,6 +260,19 @@ pub static SCENES: &[(&str, fn(&mut State))] = &[
         s.search.text = "zzz".into();
     }),
 ];
+
+#[cfg(feature = "inspect")]
+fn copies(days: &[i64]) -> Vec<crate::core::vault::backup::Backup> {
+    use crate::core::vault::backup::{Backup, State};
+    let now = jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::system());
+    let today = now.date().at(9, 0, 0, 0).to_zoned_datetime(now.time_zone().clone()).unwrap().timestamp();
+    let copy = |(k, days): (usize, &i64)| Backup {
+        path: format!("{k}.keepo").into(),
+        taken: today - jiff::SignedDuration::from_hours(24 * days),
+        state: if *days == 9 { State::Corrupt } else { State::Intact { entries: 9 - k / 4 } },
+    };
+    days.iter().enumerate().map(copy).collect()
+}
 
 #[cfg(feature = "inspect")]
 fn open_on_disk(state: &mut State) {
