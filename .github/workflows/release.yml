@@ -78,7 +78,7 @@ jobs:
           mv "$RUNNER_TEMP"/bundle/*.AppImage "dist/Keepo-$version-linux-x86_64.AppImage"
           # Rune declares no dependencies, and most of these are only looked for at run time.
           dpkg-deb -R "$RUNNER_TEMP"/bundle/*.deb "$RUNNER_TEMP/deb"
-          echo "Depends: libc6 (>= 2.39), libfontconfig1, libgcc-s1, libvulkan1, libwayland-client0, libxcb1, libxkbcommon0, libxkbcommon-x11-0" >> "$RUNNER_TEMP/deb/DEBIAN/control"
+          echo "Depends: libc6 (>= 2.39), libfontconfig1, libgcc-s1, libvulkan1, libwayland-client0, libx11-6, libxcb1, libxkbcommon0, libxkbcommon-x11-0" >> "$RUNNER_TEMP/deb/DEBIAN/control"
           dpkg-deb --root-owner-group -b "$RUNNER_TEMP/deb" "dist/Keepo-$version-linux-amd64.deb"
       - name: Open the packages
         run: |
