@@ -5,19 +5,36 @@ use crate::core::crypto;
 use crate::ui::icons;
 use crate::ui::theme::{self, BODY};
 
+pub const PHRASE_HINT: &str = "Ou use uma frase com quatro palavras que não combinam entre si.";
+
+/// What a new vault password needs, and whether `password` has it.
+pub fn rules(password: &str) -> [(&'static str, bool); 5] {
+    let rules = crypto::master_rules(password);
+    [
+        ("12 ou mais caracteres", rules.long),
+        ("Maiúscula e minúscula", rules.both_cases),
+        ("Número", rules.digit),
+        ("Símbolo", rules.symbol),
+        ("Difícil de adivinhar", rules.hard_to_guess),
+    ]
+}
+
+pub fn rule_label(label: &str, met: bool) -> String {
+    format!("{label}: {}", if met { "cumprido" } else { "falta" })
+}
+
 /// What a new vault password needs, ticked off while it is typed.
 pub fn password_rules(side: Side, password: &str) -> El {
     let (ink, muted) = match side {
         Side::Identity => (theme::text_on_identity(), theme::text_on_identity_muted()),
         Side::Secret => (theme::text_on_secret(), theme::text_on_secret_muted()),
     };
-    let item = |label: &str, met: bool| {
-        let (glyph, color, state) =
-            if met { (&icons::CHECK_CIRCLE, ink, "cumprido") } else { (&icons::CIRCLE, muted, "falta") };
+    let item = |(label, met): (&str, bool)| {
+        let (glyph, color) = if met { (&icons::CHECK_CIRCLE, ink) } else { (&icons::CIRCLE, muted) };
         row()
             .key(format!("rule-{label}"))
             .role("listitem")
-            .label(format!("{label}: {state}"))
+            .label(rule_label(label, met))
             .pr(8.0)
             .gap(6.0)
             .center_y()
@@ -26,16 +43,10 @@ pub fn password_rules(side: Side, password: &str) -> El {
     };
     let list = row().key("rules").role("list").flex_wrap().gap(8.0);
     if crypto::is_strong_phrase(password) {
-        return list.child(item("Senha forte", true));
+        return list.child(item(("Senha forte", true)));
     }
-    let rules = crypto::master_rules(password);
-    let list = list
-        .child(item("12 ou mais caracteres", rules.long))
-        .child(item("Maiúscula e minúscula", rules.both_cases))
-        .child(item("Número", rules.digit))
-        .child(item("Símbolo", rules.symbol))
-        .child(item("Difícil de adivinhar", rules.hard_to_guess));
-    col().gap(8.0).child(list).child(
-        text("Ou use uma frase com quatro palavras que não combinam entre si.").font(BODY).color(muted).wrap(),
-    )
+    col()
+        .gap(8.0)
+        .child(list.children(rules(password).map(item)))
+        .child(text(PHRASE_HINT).font(BODY).color(muted).wrap())
 }

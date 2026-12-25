@@ -6,6 +6,7 @@ use rune::{FileDialogOptions, Tx};
 use zeroize::Zeroizing;
 
 use super::editor::Editor;
+use super::layout;
 use super::state::{Form, Screen, Session, State, fresh_id};
 use super::unlocking::Unlocking;
 use crate::core::{crypto, keyfile};
@@ -85,8 +86,11 @@ impl State {
             && let Some(session) = self.opening.take()
         {
             let film = std::mem::take(&mut self.unlocking);
+            let name = std::mem::take(&mut self.form.name);
             self.enter(session);
             self.unlocking = film;
+            // Still written on the door of a new vault while it swings.
+            self.form.name = name;
         }
         if moving {
             tx.wake_after(Duration::ZERO);
@@ -183,8 +187,18 @@ impl State {
                 match result {
                     Ok(session) => {
                         state.path = path;
-                        state.enter(session);
-                        tx.animated();
+                        if state.still.get() || layout::compact() {
+                            state.enter(session);
+                            tx.animated();
+                            return;
+                        }
+                        // The vault exists already, even if the film of the door is cut short.
+                        state.settings.remember(&state.path);
+                        state.save_settings();
+                        state.busy = true;
+                        state.opening = Some(session);
+                        state.unlocking.create(state.form.new.text.chars().count());
+                        tx.wake_after(Duration::ZERO);
                     }
                     Err(Error::File(e)) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                         state.fail("Já existe um arquivo com esse nome. Escolha outro");

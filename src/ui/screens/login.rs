@@ -111,7 +111,7 @@ fn password(state: &State, lock: &LoginLock, turn: f32) -> Vec<El> {
 }
 
 fn open_button(state: &State, lock: &LoginLock, width: f32, down: f32, waiting: bool) -> El {
-    let open = button(Tone::PrimaryOnIdentity, "open", None, if state.busy { "Abrindo" } else { "Abrir" });
+    let open = button(Tone::PrimaryOnIdentity, "open", None, if state.busy || state.session.is_some() { "Abrindo" } else { "Abrir" });
     let open = if layout::compact() {
         open.absolute(16.0, lock.channel + 20.0 + down).size(width - 32.0, 52.0)
     } else {
