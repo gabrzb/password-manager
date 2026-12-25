@@ -23,7 +23,7 @@ use rune::{
     Tx, col, el, row, text,
 };
 
-use components::{icon_button, sidebar, title};
+use components::{Safe, icon_button, sidebar, title};
 use screens::{
     backup, create, dialogs, editor as editor_screen, entries, generator, home, login, preferences, security, trash,
     vaults,
@@ -154,10 +154,23 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         },
     );
     let (width, height) = layout::size();
+    // Behind the door of a new vault, its page is small and far away.
+    let door = state.session.as_ref().and(state.unlocking.door()).filter(|_| state.unlocking.covers_page());
+    let back = el().frame_motion(Curve::Instant).scale_motion(Curve::Instant).origin(0.0, 0.0);
+    let back = match &door {
+        Some((door, _)) => {
+            let (x, y, scale) = Safe::new().page_seen(door);
+            back.absolute(x, y).scale(scale)
+        }
+        None => back.absolute(0.0, 0.0),
+    };
     let mut stage =
         el().key("stage").absolute(left, top).size(width, height).clip_soft(0.0).fill(theme::surface_secret()).child(
-            el().key("back").absolute(0.0, 0.0).w_full().h_full().children(match (state.screen, &state.session) {
-                (Screen::Create, _) => Some(dissolve("create-screen", create::view(state))),
+            back.key("back").w_full().h_full().children(match (state.screen, &state.session) {
+                (Screen::Create, _) => {
+                    let leave = if state.opening.is_some() { 0.001 } else { DISSOLVE };
+                    Some(dissolve_in(leave, "create-screen", create::view(state)))
+                },
                 (Screen::Login, _) => None,
                 (Screen::Page(page), Some(session)) => {
                     let content = if state.editor.active {
@@ -203,7 +216,10 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
                 .on_press(|s: &mut State, tx: &mut Tx| {
                     s.skip_unlocking(tx);
                 })
-                .child(login::view(state).inert().a11y_hidden()),
+                .child(match &door {
+                    Some((door, typed)) => create::film(state, door, *typed),
+                    None => login::view(state).inert().a11y_hidden(),
+                }),
         );
     }
     let floating = layout::compact() && state.creates();

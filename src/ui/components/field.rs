@@ -5,6 +5,9 @@ use crate::ui::icons;
 use crate::ui::state::State;
 use crate::ui::theme::{self, BODY};
 
+/// The characters of a hidden secret, far enough apart to be counted.
+pub const DOTS: rune::tok::TextStyle = rune::tok::TextStyle::new(20.0, 400.0).tracking(8.0);
+
 struct Look {
     fill: Color,
     border: Color,
@@ -55,7 +58,7 @@ pub fn field(
     if let Some(glyph) = glyph {
         boxed = boxed.child(icon(glyph, 18.0).color(look.muted));
     }
-    let mut input = text_input(edit, BODY)
+    let mut input = text_input(edit, if edit.is_secure() && !edit.is_revealed() && !edit.text.is_empty() { DOTS } else { BODY })
         .key(key)
         .label(label)
         .color(look.ink)

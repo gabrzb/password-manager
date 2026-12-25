@@ -66,6 +66,26 @@ pub fn fill(state: &mut State, dir: &TempDir, items: Vec<(Id, Item)>) {
 #[cfg(feature = "inspect")]
 pub static SCENES: &[(&str, fn(&mut State))] = &[
     ("create", |s| s.show(Screen::Create)),
+    ("create-ready", |s| {
+        s.show(Screen::Create);
+        s.form.name = rune::TextEdit::new("Casa Aroeira");
+        s.form.new = rune::TextEdit::new("jabuti-Varanda-82").secure();
+        s.form.repeat = s.form.new.clone();
+    }),
+    ("creating", |s| {
+        let session = kept_open(s, Vec::new());
+        s.show(Screen::Create);
+        s.form.name = rune::TextEdit::new("Casa Aroeira");
+        s.unlocking.create(17);
+        (s.opening, s.busy) = (Some(session), true);
+    }),
+    ("unlocking", |s| {
+        let session = kept_open(s, items());
+        s.show(Screen::Login);
+        s.form.password = rune::TextEdit::new("tamanduá-li").secure();
+        s.unlocking.open(11);
+        (s.opening, s.busy) = (Some(session), true);
+    }),
     ("login", |s| {
         s.path = "/home/marina/Documentos/Casa Aroeira.keepo".into();
         s.show(Screen::Login);
@@ -233,6 +253,12 @@ pub static SCENES: &[(&str, fn(&mut State))] = &[
 #[cfg(feature = "inspect")]
 fn open_on_disk(state: &mut State) {
     fill(state, Box::leak(Box::new(TempDir::new())), items());
+}
+
+#[cfg(feature = "inspect")]
+fn kept_open(state: &mut State, items: Vec<(Id, Item)>) -> Session {
+    fill(state, Box::leak(Box::new(TempDir::new())), items);
+    state.session.take().unwrap()
 }
 
 #[cfg(feature = "inspect")]
