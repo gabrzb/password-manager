@@ -1,4 +1,5 @@
 /target
+/dist
 
 # Plans are never versioned
 /docs/plans/
