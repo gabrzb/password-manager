@@ -4,6 +4,8 @@ All notable changes to Keepo are listed here. The format follows Keep a Changelo
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-25
+
 ### Fixed
 
 - On Windows, `keepo.exe` shows Keepo's icon.
