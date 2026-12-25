@@ -4,6 +4,12 @@ All notable changes to Keepo are listed here. The format follows Keep a Changelo
 
 ## [Unreleased]
 
+### Fixed
+
+- On Windows, `keepo.exe` shows Keepo's icon.
+- On Windows, uninstalling no longer takes a read-only `keepo.exe` for an open Keepo.
+- On Linux, the `.deb` installs the icon under its real size.
+
 ## [0.1.0] - 2026-12-25
 
 ### Added
