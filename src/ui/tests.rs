@@ -1229,6 +1229,12 @@ fn on_a_phone_every_control_fits_and_back_leads_home() {
             }
         }
 
+        app.rt.update(|s, tx| s.go(Screen::Page(Page::Security), tx));
+        app.frame();
+        app.click(&format!("warning-{}", super::format::hex(&[7; 16])));
+        app.click("ignore");
+        assert!(app.state().session.as_ref().unwrap().entry(&[7; 16]).unwrap().ignored);
+        app.rt.update(|s, tx| s.go(Screen::Page(Page::Preferences), tx));
         app.rt.update(|s, _| s.security_settings = true);
         app.frame();
         for shown in app.rt.elements() {

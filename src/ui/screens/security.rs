@@ -34,7 +34,24 @@ pub fn view(state: &State, session: &Session) -> El {
         plain_area(nothing)
     } else if layout::compact() {
         let list = col().key("list").w_full().grow(1.0).min_h(0.0).fill(theme::surface_identity());
-        list.scroll(ScrollSpec::default()).child(warnings_on_phone(state, session, &by_password(&found)))
+        let current = found.iter().find(|(id, _)| session.open == Some(*id)).unwrap_or(&found[0]);
+        let list = list.scroll(ScrollSpec::default());
+        col()
+            .grow(1.0)
+            .min_h(0.0)
+            .child(list.child(warnings_on_phone(state, session, &by_password(&found), current.0)))
+            .child(
+                row()
+                    .key("warning-actions")
+                    .role("toolbar")
+                    .h(layout::BOTTOM_BAR)
+                    .px(16.0)
+                    .gap(8.0)
+                    .center_y()
+                    .fill(theme::surface_navigation())
+                    .child(ignore_button(Tone::QuietOnIdentity, current.0, current.1).h(52.0).grow(1.0))
+                    .child(fix_button(Tone::PrimaryOnIdentity, current.0, current.1).h(52.0).grow(1.0)),
+            )
     } else {
         let list = col().key("list").w_full().h_full().scroll(ScrollSpec::default());
         backdrop(list.child(warnings(state, session, &by_password(&found))))
@@ -137,13 +154,9 @@ fn warnings(state: &State, session: &Session, groups: &[Vec<Warned>]) -> El {
     all
 }
 
-fn warnings_on_phone(state: &State, session: &Session, groups: &[Vec<Warned>]) -> El {
+fn warnings_on_phone(state: &State, session: &Session, groups: &[Vec<Warned>], current: Id) -> El {
     let width = layout::page_width();
-    let current = session
-        .open
-        .filter(|open| groups.iter().flatten().any(|(id, _)| id == open))
-        .unwrap_or(groups[0][0].0);
-    let mut all = col().key("warnings").w_full().pt(8.0).pb(20.0).gap(12.0).fill(theme::surface_identity());
+    let mut all = col().key("warnings").w_full().pt(8.0).pb(20.0).gap(16.0);
     for group in groups {
         let pins = group.iter().map(|&(id, entry)| {
             let reason = reason(session, id, entry);
@@ -176,16 +189,6 @@ fn warnings_on_phone(state: &State, session: &Session, groups: &[Vec<Warned>]) -
             room: width - 12.0,
         };
         all = all.child(hung(state, group, pins.collect(), look));
-        if let Some((id, entry)) = group.iter().find(|(id, _)| *id == current) {
-            all = all.child(
-                row()
-                    .px(16.0)
-                    .pb(10.0)
-                    .gap(8.0)
-                    .child(fix_button(Tone::PrimaryOnIdentity, *id, entry).h(44.0).grow(1.0))
-                    .child(ignore_button(Tone::QuietOnIdentity, *id, entry).h(44.0).grow(1.0)),
-            );
-        }
     }
     all
 }
