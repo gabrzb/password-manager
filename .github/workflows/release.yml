@@ -120,3 +120,32 @@ jobs:
           name: package-macos
           path: dist/
           if-no-files-found: error
+
+  windows:
+    name: Windows
+    needs: tests
+    if: ${{ !cancelled() && needs.tests.result == 'success' }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      # With the C runtime inside, the app opens on a Windows without the Visual C++ one.
+      RUSTFLAGS: -D warnings -C target-feature=+crt-static
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked
+      - name: Package
+        run: |
+          $version = (Select-String '^version = "(.*)"$' Cargo.toml).Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$version" packaging\windows.iss
+      - name: Install, open, update and uninstall the package
+        run: packaging\smoke.ps1 (Get-Item dist\*-setup.exe)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-windows
+          path: dist/
+          if-no-files-found: error
