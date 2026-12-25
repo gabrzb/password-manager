@@ -1,6 +1,6 @@
 use rune::{Align, El, ScrollSpec, Tx, col, el, row, text, text_input};
 
-use crate::ui::components::{LoginLock, Tone, button, disabled};
+use crate::ui::components::{LoginLock, Tone, UNDER_PLACE, button, disabled};
 use crate::ui::state::{Screen, State};
 use crate::ui::theme::{self, BODY, DISPLAY, HEADLINE, TITLE};
 use crate::ui::{format, icons, layout};
@@ -37,7 +37,7 @@ pub fn view(state: &State) -> El {
         });
     }
 
-    let name = (!layout::short()).then(|| {
+    let name = (!compact || lock.ceiling > 0.0).then(|| {
         let name_room = if compact { width - 32.0 } else { lock.first - lock.step - 40.0 };
         col()
             .key("login-vault")
@@ -51,7 +51,9 @@ pub fn view(state: &State) -> El {
                     .wrap()
                     .max_lines(if compact { 1 } else { 2 }),
             )
-            .child(text(state.place(&state.path)).font(BODY).color(theme::text_on_secret_muted()).truncate_head())
+            .children((!compact || lock.ceiling >= UNDER_PLACE).then(|| {
+                text(state.place(&state.path)).font(BODY).color(theme::text_on_secret_muted()).truncate_head()
+            }))
     });
 
     el().w_full()

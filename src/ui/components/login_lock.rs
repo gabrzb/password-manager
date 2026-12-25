@@ -5,6 +5,10 @@ use super::pins::{Edge, cut_depths, draw_bow, draw_driver, draw_pin, draw_spring
 use crate::ui::unlocking::Pose;
 use crate::ui::{layout, theme};
 
+/// Ceilings of the pins on a phone, below the place of the vault or right below its name.
+pub const UNDER_PLACE: f32 = 112.0;
+const UNDER_NAME: f32 = 64.0;
+
 /// The lock of the login screen, with a key that takes one more cut for each character typed.
 pub struct LoginLock {
     width: f32,
@@ -22,7 +26,8 @@ pub struct LoginLock {
     pub step: f32,
     pin: f32,
     pub slots: usize,
-    ceiling: f32,
+    /// Where the pins hang from: under the name of the vault, or off the page.
+    pub ceiling: f32,
     driver: f32,
     raise: f32,
 }
@@ -35,6 +40,9 @@ impl LoginLock {
         let line = (height - channel - foot).max(if compact { 24.0 } else { 200.0 });
         let (from, to, first, step, pin) =
             if compact { (-16.0, width - 4.0, 110.0, 33.0, 24.0) } else { (150.0, width - 128.0, 462.0, 54.0, 36.0) };
+        let (driver, raise) = ((line * 0.172).max(14.0), if compact { 34.0 } else { 50.0 });
+        let ceilings: &[f32] = if compact && !layout::short() { &[UNDER_PLACE, UNDER_NAME] } else { &[] };
+        let ceiling = ceilings.iter().copied().find(|ceiling| line > ceiling + driver + raise * 2.0);
         LoginLock {
             width,
             height,
@@ -49,9 +57,9 @@ impl LoginLock {
             step,
             pin,
             slots: ((to - blade_height * 0.42 - first) / step) as usize + 1,
-            ceiling: if compact { 112.0 } else { -40.0 },
-            driver: (line * 0.172).max(14.0),
-            raise: if compact { 34.0 } else { 50.0 },
+            ceiling: ceiling.unwrap_or(-40.0),
+            driver,
+            raise,
         }
     }
 
@@ -90,13 +98,11 @@ impl LoginLock {
             (center, base, mix(self.blade + 2.0, self.blade + edge.depth(center), seated) - lift)
         };
         let round = if self.ceiling > 0.0 { self.pin / 2.0 } else { 0.0 };
-        let roofed = self.line > self.ceiling + self.driver + self.raise * 2.0;
-        let ceiling = if roofed { self.ceiling } else { -40.0 };
         for slot in 0..self.slots {
             let (center, base, tip) = place(slot);
-            let track = rounded(center - self.pin / 2.0, ceiling, self.pin, self.line - ceiling, [round, 0.0]);
+            let track = rounded(center - self.pin / 2.0, self.ceiling, self.pin, self.line - self.ceiling, [round, 0.0]);
             pen.poly(&track, theme::pin_track());
-            draw_spring(&mut pen, center, self.pin, ceiling, base - self.driver);
+            draw_spring(&mut pen, center, self.pin, self.ceiling, base - self.driver);
             draw_driver(&mut pen, center, self.pin, base, self.driver);
             if drawn(slot) == 0.0 {
                 draw_pin(&mut pen, center, self.pin, base, tip, brass);
