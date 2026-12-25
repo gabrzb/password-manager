@@ -15,7 +15,7 @@ It is at version 0.1.0, has had no external audit and has no installer yet, so y
 
 ## Features
 
-- **Overview:** the first page shows each entry as a lock pin, with the passwords that need attention out of line, and the entries you used last.
+- **Overview:** the first page shows entries as lock pins, as many as fit, starting with the passwords that need attention, which sit out of line. The entries you used last appear below.
 - **Entries:** stores passwords, notes and Wi-Fi networks, with folders and search.
 - **Two-factor codes:** generates TOTP codes from a site's key or `otpauth://` link.
 - **Generator:** creates passwords of 8 to 64 characters, or of 4 to 9 Portuguese words.
