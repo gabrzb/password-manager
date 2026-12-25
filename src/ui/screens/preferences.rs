@@ -1,140 +1,159 @@
-use rune::{El, ScrollSpec, Tx, col, text};
+use rune::{El, ScrollSpec, Tx, col, el, row, text};
 
-use super::{gap, plain_area, setting};
+use super::setting_line;
 use crate::core::settings::{Order, Start, Theme};
-use crate::ui::components::{Side, Tone, button, name_side, segmented, split, stepper, switch};
+use crate::ui::components::{Side, Tone, button, key_on_ring, segmented, stepper, switch};
 use crate::ui::dialog::Dialog;
 use crate::ui::state::State;
 use crate::ui::theme::{self, TITLE};
 use crate::ui::{format, icons, layout};
 
 pub fn view(state: &State) -> El {
-    let settings = &state.settings;
-    let side = Side::Secret;
-    let options = state.default_options();
-    let toggle = |key: &str, label: &str, on: bool, flip: fn(&mut State)| {
-        setting(label, switch(side, key, label, on, move |s, _| {
-            flip(s);
-            s.save_settings();
-        }))
-    };
+    let list = col().key("list").w_full().h_full().scroll(ScrollSpec::default());
+    if layout::compact() {
+        let key = el().pt(24.0).pb(8.0).child(new_key(state, 84.0, layout::page_width() - 32.0));
+        return list
+            .child(col().w_full().px(16.0).pb(20.0).fill(theme::surface_identity()).children(app(state)))
+            .child(col().w_full().px(16.0).pb(32.0).child(key).children(passwords(state)).child(delete(Side::Secret)));
+    }
+    const KEY: f32 = 132.0;
+    /// Half the ring of the key is on each side.
+    const OVER: f32 = 14.0;
+    let (width, height) = (layout::page_width(), layout::size().1);
+    let half = (width / 2.0).round();
     let title = text("Preferências").font(TITLE).color(theme::text_on_identity());
-    let mut list = col()
-        .key("list")
-        .w_full()
-        .h_full()
-        .scroll(ScrollSpec::default())
-        .children(
-            (!layout::compact()).then(|| split(name_side().h(72.0).px(24.0).justify_center().child(title), rune::el())),
-        )
-        .child(setting(
+    let dark = col()
+        .w(half)
+        .min_h(height)
+        .px(24.0)
+        .pb(24.0)
+        .fill(theme::surface_identity())
+        .child(row().h(72.0).center_y().child(title))
+        .child(el().h(12.0))
+        .children(app(state))
+        .child(el().grow(1.0).min_h(24.0))
+        .child(delete(Side::Identity));
+    let light = col().grow(1.0).min_w(0.0).px(24.0).pt(264.0).pb(24.0).children(passwords(state));
+    let key = new_key(state, KEY, width - half + OVER - 24.0).absolute(half - OVER, 88.0);
+    list.child(el().w_full().child(row().w_full().child(dark).child(light)).child(key))
+}
+
+/// The key of a new password, with its size.
+fn new_key(state: &State, height: f32, room: f32) -> El {
+    let options = state.default_options();
+    key_on_ring(Side::Secret, if options.by_words { options.words } else { options.length }, height, room)
+}
+
+fn app(state: &State) -> Vec<El> {
+    let side = Side::Identity;
+    let settings = &state.settings;
+    let mut lines = vec![
+        setting_line(side, "Tema", true, segmented(
+            side,
+            "theme",
             "Tema",
-            segmented(
-                Side::Secret,
-                "theme",
-                "Tema",
-                &[
-                    (Theme::Contrast, "Contraste"),
-                    (Theme::Light, "Claro"),
-                    (Theme::Dark, "Escuro"),
-                    (Theme::System, "Do sistema"),
-                ],
-                settings.theme,
-                |s, theme| {
-                    s.settings.theme = theme;
-                    s.save_settings();
-                },
-            ),
-        ))
-        .child(setting(
+            &[
+                (Theme::Contrast, "Contraste"),
+                (Theme::Light, "Claro"),
+                (Theme::Dark, "Escuro"),
+                (Theme::System, "Do sistema"),
+            ],
+            settings.theme,
+            |s, theme| {
+                s.settings.theme = theme;
+                s.save_settings();
+            },
+        )),
+        setting_line(side, "Tamanho do texto", false, stepper(
+            side,
+            "text-size",
             "Tamanho do texto",
-            stepper(side, "text-size", "Tamanho do texto", &format!("{} px", settings.text_size), |s, by| {
+            &format!("{} px", settings.text_size),
+            |s, by| {
                 s.settings.text_size = s.settings.text_size.saturating_add_signed(by).clamp(12, 20);
                 s.save_settings();
-            }),
-        ))
-        .child(toggle("reduce-motion", "Reduzir movimento", settings.reduce_motion, |s| {
+            },
+        )),
+        toggle(side, "reduce-motion", "Reduzir movimento", settings.reduce_motion, |s| {
             s.settings.reduce_motion ^= true;
-        }))
-        .child(setting(
+            s.save_settings();
+        }),
+        setting_line(side, "Ordem das listas", false, segmented(
+            side,
+            "order",
             "Ordem das listas",
-            segmented(
-                Side::Secret,
-                "order",
-                "Ordem das listas",
-                &[(Order::Name, "Nome"), (Order::Recent, "Mais recentes")],
-                settings.order,
-                |s, order| {
-                    s.settings.order = order;
-                    s.save_settings();
-                },
-            ),
-        ))
-        .child(setting(
+            &[(Order::Name, "Nome"), (Order::Recent, "Mais recentes")],
+            settings.order,
+            |s, order| {
+                s.settings.order = order;
+                s.save_settings();
+            },
+        )),
+        setting_line(side, "Ao abrir o cofre, mostrar", true, segmented(
+            side,
+            "start-page",
             "Ao abrir o cofre, mostrar",
-            segmented(
-                Side::Secret,
-                "start-page",
-                "Ao abrir o cofre, mostrar",
-                &[(Start::Home, "Geral"), (Start::Passwords, "Senhas"), (Start::LastPage, "Última página")],
-                settings.start,
-                |s, start| {
-                    s.settings.start = start;
-                    s.save_settings();
-                },
-            ),
-        ))
-        .child(gap())
-        .child(setting(
-            "Senhas novas",
-            segmented(
-                Side::Secret,
-                "by-words",
-                "Senhas novas",
-                &[(false, "Caracteres"), (true, "Palavras")],
-                options.by_words,
-                |s, on| s.set_defaults(|options| options.by_words = on),
-            ),
-        ))
-        .child(setting(
-            "Tamanho das senhas novas",
-            stepper(side, "password-length", "Tamanho das senhas novas", &format::size(&options), |s, by| {
-                s.set_defaults(|options| options.step(by));
-            }),
-        ));
-    if !options.by_words {
-        let lookalikes = "Evitar parecidos (l, 1, I, O, 0)";
-        list = list
-            .child(setting(
-                "Incluir símbolos",
-                switch(side, "new-symbols", "Incluir símbolos", options.symbols, |s, _| {
-                    s.set_defaults(|options| options.symbols ^= true);
-                }),
-            ))
-            .child(setting(
-                lookalikes,
-                switch(side, "new-lookalikes", lookalikes, options.skip_lookalikes, |s, _| {
-                    s.set_defaults(|options| options.skip_lookalikes ^= true);
-                }),
-            ));
+            &[(Start::Home, "Geral"), (Start::Passwords, "Senhas"), (Start::LastPage, "Última página")],
+            settings.start,
+            |s, start| {
+                s.settings.start = start;
+                s.save_settings();
+            },
+        )),
+    ];
+    if state.app_folder.is_none() {
+        lines.push(toggle(side, "start", "Abrir ao ligar o computador", state.start_on_login, State::toggle_start));
     }
-    list = list
-        .child(toggle("real-length", "Mostrar o tamanho real das senhas", settings.show_real_length, |s| {
-            s.settings.show_real_length ^= true;
-        }))
-        .children(state.app_folder.is_none().then(|| {
-            let label = "Abrir ao ligar o computador";
-            setting(label, switch(side, "start", label, state.start_on_login, |s, _| s.toggle_start()))
-        }))
-        .child(gap())
-        .child(setting(
-            "Excluir cofre",
-            button(Tone::QuietOnSecret, "delete-vault", Some(&icons::TRASH), "Excluir")
-                .label("Excluir cofre")
-                .on_press(|s: &mut State, tx: &mut Tx| {
-                    s.ask(Dialog::DeleteVault);
-                    tx.focus_when_shown("dialog-name", false);
-                }),
-        ));
-    col().h_full().child(plain_area(list))
+    lines
+}
+
+fn passwords(state: &State) -> Vec<El> {
+    let side = Side::Secret;
+    let options = state.default_options();
+    let mut lines = vec![
+        setting_line(side, "Tamanho das senhas novas", false, stepper(
+            side,
+            "password-length",
+            "Tamanho das senhas novas",
+            &format::size(&options),
+            |s, by| s.set_defaults(|options| options.step(by)),
+        )),
+        setting_line(side, "Senhas novas", false, segmented(
+            side,
+            "by-words",
+            "Senhas novas",
+            &[(false, "Caracteres"), (true, "Palavras")],
+            options.by_words,
+            |s, on| s.set_defaults(|options| options.by_words = on),
+        )),
+    ];
+    if !options.by_words {
+        lines.push(toggle(side, "new-symbols", "Incluir símbolos", options.symbols, |s| {
+            s.set_defaults(|options| options.symbols ^= true);
+        }));
+        lines.push(toggle(side, "new-lookalikes", "Evitar parecidos (l, 1, I, O, 0)", options.skip_lookalikes, |s| {
+            s.set_defaults(|options| options.skip_lookalikes ^= true);
+        }));
+    }
+    let real = state.settings.show_real_length;
+    lines.push(toggle(side, "real-length", "Mostrar o tamanho real das senhas", real, |s| {
+        s.settings.show_real_length ^= true;
+        s.save_settings();
+    }));
+    lines
+}
+
+fn toggle(side: Side, key: &str, label: &str, on: bool, flip: fn(&mut State)) -> El {
+    setting_line(side, label, false, switch(side, key, label, on, move |s, _| flip(s)))
+}
+
+fn delete(side: Side) -> El {
+    let tone = if side == Side::Identity { Tone::QuietOnIdentity } else { Tone::QuietOnSecret };
+    let delete = button(tone, "delete-vault", Some(&icons::TRASH), "Excluir").label("Excluir cofre").on_press(
+        |s: &mut State, tx: &mut Tx| {
+            s.ask(Dialog::DeleteVault);
+            tx.focus_when_shown("dialog-name", false);
+        },
+    );
+    setting_line(side, "Excluir cofre", false, delete).border_sides([0.0; 4], theme::border_on_identity())
 }
