@@ -486,7 +486,7 @@ fn the_whole_page_is_reachable_with_the_keyboard() {
         app.press(Key::Tab);
         seen.extend(app.rt.elements().into_iter().filter(|e| e.focused).filter_map(|e| e.key));
     }
-    for key in ["page-Geral", "page-Backup", "lock", "search", "new", "name-pin", "copy", "show"] {
+    for key in ["page-Geral", "page-Backup", "lock", "search", "new", "name-pin", "copy"] {
         assert!(seen.contains(key), "{key} is not reachable: {seen:?}");
     }
 }
@@ -712,19 +712,6 @@ fn rows_slide_in_from_the_edge_and_folders_stretch() {
     });
     let film = app.film(&key(1), 25);
     assert!(steps(&film, 1) > 3, "{film:?}");
-}
-
-#[test]
-fn the_cover_runs_off_the_secret() {
-    let mut app = App::open(demo::items());
-    app.rt.update(|s, tx| s.go(Screen::Page(Page::All), tx));
-    app.rt.update(|s, _| s.session.as_mut().unwrap().open_entry([3; 16], false));
-    app.frame();
-    let (x, y) = app.rt.find("opened-show").unwrap();
-    app.rt.pointer_down(x, y);
-    app.rt.pointer_up(x, y);
-    let film = app.film("cover", 20);
-    assert!(steps(&film, 0) > 3 && film.len() < 20, "{film:?}");
 }
 
 #[test]

@@ -98,15 +98,13 @@ pub fn icon_button(key: &str, glyph: &'static Icon, label: &str, ink: Color) -> 
 }
 
 /// The main action of a page on a phone, within reach of the thumb.
-pub fn floating_button(key: &str, glyph: &'static Icon, label: &str) -> El {
-    let (width, height) = layout::size();
+pub fn round_button(key: &str, glyph: &'static Icon, label: &str) -> El {
     row()
         .key(key)
         .role("button")
         .label(label)
         .focusable(true)
         .press_on_return()
-        .absolute(width - 72.0, height - 72.0)
         .size(56.0, 56.0)
         .center()
         .radius(28.0)

@@ -92,7 +92,7 @@ fn desktop(state: &State, session: &Session) -> El {
                 .opacity(state.unlocking.name(k))
                 .opacity_motion(rune::Curve::Instant)
                 .child(line(entry.name.clone(), theme::text_on_secret()).wrap().max_lines(2))
-                .children(problem.map(|problem| line(brief(problem).into(), theme::text_on_secret_muted()))),
+                .children(problem.map(|problem| line(format::brief(problem).into(), theme::text_on_secret_muted()))),
         );
     }
     page = page.child(used(session, width - 48.0).absolute(24.0, line + 226.0));
@@ -146,7 +146,7 @@ fn phone(state: &State, session: &Session) -> El {
                 .opacity(state.unlocking.name(k))
                 .opacity_motion(rune::Curve::Instant)
                 .child(text(entry.name.clone()).font(BODY).color(ink).truncate().grow(1.0).min_w(0.0))
-                .children(problem.map(|problem| text(brief(problem)).font(BODY).color(ink))),
+                .children(problem.map(|problem| text(format::brief(problem)).font(BODY).color(ink))),
         );
     }
     content = content
@@ -157,17 +157,6 @@ fn phone(state: &State, session: &Session) -> El {
 
 fn search(state: &State, session: &Session) -> El {
     search_field(Side::Secret, &format::search_hint("nos", None, session.total(None)), &state.search)
-}
-
-/// A warning that fits over a pin.
-fn brief(problem: Problem) -> &'static str {
-    match problem {
-        Problem::Common => "Muito comum",
-        Problem::Short(_) => "Curta",
-        Problem::Repeated => "Repetida",
-        Problem::Weak => "Fraca",
-        Problem::Old => "Antiga",
-    }
 }
 
 fn summary(session: &Session) -> El {

@@ -147,7 +147,7 @@ fn password(entry: &Entry) -> Option<&str> {
 fn warning(state: &State, session: &Session, id: Id, entry: &Entry) -> El {
     let teeth = state.teeth(password(entry).unwrap_or_default());
     let why = text(reason(session, id, entry)).font(theme::TITLE).color(theme::text_on_secret()).wrap();
-    let key = key_on_ring(teeth, 96.0, 340.0);
+    let key = key_on_ring(Side::Secret, teeth, 96.0, 340.0);
     let secret = if layout::compact() {
         col().gap(8.0).child(key).child(why.px(16.0))
     } else {
@@ -215,7 +215,7 @@ fn warning_row(state: &State, session: &Session, id: Id, entry: &Entry, current:
         pin = pin.border(2.0, theme::text_on_identity());
     }
     let teeth = state.teeth(password(entry).unwrap_or_default());
-    let key = (!layout::compact()).then(|| key_on_ring(teeth, 40.0, entries::key_room()));
+    let key = (!layout::compact()).then(|| key_on_ring(Side::Secret, teeth, 40.0, 200.0));
     split(
         name_side().h(48.0).pl(layout::margin()).justify_center().child(pin),
         row()
