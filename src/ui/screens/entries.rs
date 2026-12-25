@@ -137,7 +137,7 @@ pub fn view(state: &State, session: &Session, kind: Option<Kind>) -> El {
         if !layout::compact() {
             return col().h_full().child(bar(search, actions)).child(content);
         }
-        let mut below = row().key("bar").role("toolbar").h(layout::BOTTOM_BAR).px(16.0).gap(8.0).center_y();
+        let mut below = row().key("bar").role("toolbar").h(layout::BOTTOM_BAR).px(16.0).gap(8.0).center_y().justify_end();
         below = below.fill(theme::surface_navigation());
         let below = below.children(actions.into_iter().map(|action| action.h(48.0).px(8.0).grow(1.0)));
         col()
