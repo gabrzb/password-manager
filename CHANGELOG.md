@@ -4,6 +4,8 @@ All notable changes to Keepo are listed here. The format follows Keep a Changelo
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-25
+
 ### Added
 
 - Passwords, notes and Wi-Fi networks in one encrypted file, wherever you choose to keep it, with no account and no server.
