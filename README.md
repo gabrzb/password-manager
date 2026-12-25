@@ -180,6 +180,8 @@ The scenes are in [`src/ui/demo.rs`](src/ui/demo.rs). Do not enable `inspect` in
 
 CI then tests, packages, opens each package (on Android, an x86_64 build of it) and drafts the release. Once the run has ended, check the draft and publish it.
 
+If a tagged run fails for a passing reason or a wrong secret, fix the secret if needed and use **Re-run failed jobs**. If a file must change, release the next patch version.
+
 `gh workflow run release.yml` rehearses all of this without creating a release. It also skips the version check and the Android signing.
 
 #### Android signing key
