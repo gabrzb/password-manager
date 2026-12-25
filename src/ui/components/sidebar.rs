@@ -74,10 +74,8 @@ pub fn sidebar(state: &State, session: &Session, current: Page) -> El {
                 .h(56.0)
                 .px(12.0)
                 .pb(8.0)
-                .gap(10.0)
                 .center_y()
-                .child(logo())
-                .child(text("Keepo").font(TITLE).color(theme::text_on_identity())),
+                .child(logo()),
         )
         .child(item(Page::Home, &icons::HOUSE, muted, None))
         .child(line("line-1"))

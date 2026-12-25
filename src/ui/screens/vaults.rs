@@ -55,13 +55,7 @@ pub fn view(state: &State) -> El {
     let left = side
         .key("vault-side")
         .fill(theme::surface_identity())
-        .child(
-            row()
-                .gap(12.0)
-                .center_y()
-                .child(logo())
-                .child(text("Keepo").font(TITLE).color(theme::text_on_identity())),
-        )
+        .child(logo())
         .child(el().grow(1.0).min_h(16.0))
         .child(
             text(title).font(if compact { HEADLINE } else { DISPLAY }).color(theme::text_on_identity()).mb(if first {
