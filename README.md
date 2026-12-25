@@ -37,7 +37,7 @@ Download the file for your system from the [releases page](https://github.com/ga
 | --- | --- | --- |
 | Linux | `Keepo-X.Y.Z-linux-amd64.deb` or `Keepo-X.Y.Z-linux-x86_64.AppImage` | x86_64 and glibc 2.39 (Ubuntu 24.04 or newer) |
 | Windows | `Keepo-X.Y.Z-setup.exe` | Windows 10 or newer, 64-bit |
-| macOS | `Keepo-X.Y.Z-macos-arm64.dmg` | Apple Silicon. There is no Intel package |
+| macOS | `Keepo-X.Y.Z-macos-arm64.dmg` | Apple Silicon, macOS 13 or newer. There is no Intel package |
 | Android | `Keepo-X.Y.Z-android-arm64.apk` | Android 8 or newer, arm64 |
 | iOS | None | CI checks that the code compiles, but there is no app yet |
 
@@ -80,6 +80,8 @@ To build and run it on an Android device, install the [Rune](https://github.com/
 ```sh
 rune android run --manifest-path android/Cargo.toml --abi arm64-v8a
 ```
+
+A build you made has another key, so the official APK does not install over it: save a copy of the vault before switching, because you have to uninstall first.
 
 ## Getting started
 
