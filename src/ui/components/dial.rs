@@ -2,9 +2,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 use std::ops::RangeInclusive;
 
 use rune::tok::TextStyle;
-use rune::{
-    Curve, El, ElementShader, LineCap, Path, Shape, ShaderUniforms, Spring, TextAnchor, TextPath, canvas, el, text,
-};
+use rune::{Curve, El, LineCap, Path, Shape, Spring, TextAnchor, TextPath, canvas, el, text};
 
 use crate::ui::{layout, theme};
 
@@ -118,9 +116,6 @@ impl Dial {
             .fill_path(&disc(self.plate), theme::pin_setting())
             .fill_path(&disc(self.rim), theme::pin_password())
             .fill_path(&disc(self.scale), theme::pin_misaligned());
-        let radii = [self.plate, self.rim, self.scale, self.knob];
-        let lathe = ElementShader::new(include_str!("lathe.wgsl"))
-            .uniforms(ShaderUniforms::new().vec2(self.center).vec4(radii).f32(self.size));
         let half = (self.scale - self.knob) * 0.17;
         let top = cy - self.scale;
         let index = Path::new().polygon(vec![
@@ -133,7 +128,7 @@ impl Dial {
             .size(self.width, height)
             .clip_soft(0.0)
             .a11y_hidden()
-            .child(layer(rings).key("rings").shader(lathe))
+            .child(layer(rings).key("rings"))
             .children(self.marks(scale, turned, held, height))
             .child(layer(self.grip()).key("knob"))
             .children(self.letters(secret, by_words, height))
