@@ -2,10 +2,9 @@ use std::collections::HashMap;
 
 use rune::{El, ScrollSpec, Tx, col, el, icon, row, text};
 
-use super::{bar, empty, entries, phone_search, plain_area, setting_line};
+use super::{backdrop, bar, empty, entries, phone_search, plain_area};
 use crate::core::model::{Content, Entry, Id, Item, Kind};
-use crate::ui::components::{Side, Tone, bracket, button, key_on_ring, search_field, segmented, switch};
-use crate::ui::dialog::Dialog;
+use crate::ui::components::{Side, Tone, bracket, button, key_on_ring, search_field};
 use crate::ui::state::{Session, State};
 use crate::ui::theme::{self, BODY};
 use crate::ui::{format, icons, layout};
@@ -25,28 +24,22 @@ pub fn view(state: &State, session: &Session) -> El {
         .filter(|(id, _)| session.problems.contains_key(*id))
         .map(|(id, entry)| (*id, entry))
         .collect();
-    let warnings = if found.is_empty() {
+    let content = if found.is_empty() {
         let hint = if state.search.text.is_empty() {
             "Nenhuma senha com aviso. A conta é feita aqui, sem mandar nada para fora."
         } else {
             "Nenhum aviso combina com a busca."
         };
         let nothing = empty(&icons::SHIELD, theme::pin_note(), "Tudo na linha", hint, []);
-        if layout::compact() { nothing } else { plain_area(nothing).h(260.0) }
+        plain_area(nothing)
     } else if layout::compact() {
-        warnings_on_phone(state, session, &by_password(&found))
+        let list = col().key("list").w_full().grow(1.0).min_h(0.0).fill(theme::surface_identity());
+        list.scroll(ScrollSpec::default()).child(warnings_on_phone(state, session, &by_password(&found)))
     } else {
-        warnings(state, session, &by_password(&found))
+        let list = col().key("list").w_full().h_full().scroll(ScrollSpec::default());
+        backdrop(list.child(warnings(state, session, &by_password(&found))))
     };
-    let list = col()
-        .key("list")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .scroll(ScrollSpec::default())
-        .child(warnings)
-        .child(settings(state, session));
-    col().h_full().child(if layout::compact() { phone_search(search) } else { bar(search, []) }).child(list)
+    col().h_full().child(if layout::compact() { phone_search(search) } else { bar(search, []) }).child(content)
 }
 
 type Warned<'a> = (Id, &'a Entry);
@@ -102,7 +95,7 @@ fn warnings(state: &State, session: &Session, groups: &[Vec<Warned>]) -> El {
     let beside = width >= REASONS_BESIDE;
     let buttons = width - layout::margin() - FIX_WIDTH - 8.0 - IGNORE_WIDTH;
     let room = buttons - 20.0 - if beside { REASON_WIDTH } else { 0.0 };
-    let mut all = col().w_full().pt(20.0).pb(44.0);
+    let mut all = col().key("warnings").w_full().pt(20.0).pb(24.0);
     for (k, group) in groups.iter().enumerate() {
         if k > 0 {
             all = all.child(el().h(if groups[k - 1].len() > 1 { 44.0 } else { 24.0 }));
@@ -141,8 +134,7 @@ fn warnings(state: &State, session: &Session, groups: &[Vec<Warned>]) -> El {
         }
         all = all.child(area);
     }
-    let dark = el().absolute(0.0, 0.0).w(layout::name_width()).h_full().fill(theme::surface_identity());
-    el().key("warnings").w_full().child(dark).child(all)
+    all
 }
 
 fn warnings_on_phone(state: &State, session: &Session, groups: &[Vec<Warned>]) -> El {
@@ -263,83 +255,4 @@ fn password(entry: &Entry) -> Option<&str> {
         Content::Password { password, .. } => Some(password),
         _ => None,
     }
-}
-
-fn settings(state: &State, session: &Session) -> El {
-    let side = Side::Secret;
-    let settings = &state.settings;
-    let line = |label: &str, control: El| setting_line(side, label, false, control);
-    let tall = |button: El| if layout::compact() { button.h(44.0) } else { button };
-    let minimizing = if state.app_folder.is_some() { "Bloquear ao sair do app" } else { "Bloquear ao minimizar" };
-    let warn_old = line(
-        "Avisar senhas com mais de 1 ano",
-        switch(side, "warn-old", "Avisar senhas com mais de 1 ano", settings.warn_old_passwords, |s, _| {
-            s.settings.warn_old_passwords ^= true;
-            if let Some(session) = &mut s.session {
-                session.rate(s.settings.warn_old_passwords);
-            }
-            s.save_settings();
-        }),
-    );
-    let change = tall(button(Tone::QuietOnSecret, "change-password", None, "Trocar"))
-        .label("Trocar a senha do cofre")
-        .on_press(|s: &mut State, tx: &mut Tx| {
-            s.ask(Dialog::ChangePassword);
-            tx.focus_when_shown("dialog-password", false);
-        });
-    // Creating a key file needs a path outside the app, which Android does not give.
-    let key_file = (session.has_key_file || state.app_folder.is_none()).then(|| {
-        let on = session.has_key_file;
-        let label = if on { "Deixar de exigir" } else { "Exigir um arquivo" };
-        let change = tall(button(Tone::QuietOnSecret, "key-file", None, label));
-        line("Arquivo-chave", change.on_press(move |s: &mut State, tx: &mut Tx| {
-            s.ask(if on { Dialog::RemoveKeyFile } else { Dialog::AddKeyFile });
-            tx.focus_when_shown("dialog-password", false);
-        }))
-    });
-    let access = [warn_old, line("Senha do cofre", change)].into_iter().chain(key_file);
-    let waits = [
-        setting_line(side, "Bloquear sem uso", true, segmented(
-            side,
-            "autolock",
-            "Bloquear sem uso",
-            &[(Some(1), "1 min"), (Some(5), "5 min"), (Some(30), "30 min"), (None, "Nunca")],
-            settings.lock_after_minutes,
-            |s, minutes| {
-                s.settings.lock_after_minutes = minutes;
-                s.save_settings();
-            },
-        )),
-        line(minimizing, switch(side, "lock-minimized", minimizing, settings.lock_on_minimize, |s, _| {
-            s.settings.lock_on_minimize ^= true;
-            s.save_settings();
-        })),
-        line("Limpar senha copiada", segmented(
-            side,
-            "clear-copy",
-            "Limpar senha copiada",
-            &[(Some(30), "30 s"), (Some(60), "1 min"), (None, "Nunca")],
-            settings.clear_copy_after_seconds,
-            |s, seconds| {
-                s.settings.clear_copy_after_seconds = seconds;
-                s.save_settings();
-            },
-        )),
-        line("Esconder senha mostrada", segmented(
-            side,
-            "hide-shown",
-            "Esconder senha mostrada",
-            &[(Some(15), "15 s"), (Some(30), "30 s"), (None, "Nunca")],
-            settings.hide_shown_after_seconds,
-            |s, seconds| {
-                s.settings.hide_shown_after_seconds = seconds;
-                s.save_settings();
-            },
-        )),
-    ];
-    if layout::compact() {
-        return col().w_full().px(16.0).pt(12.0).pb(32.0).children(access).children(waits);
-    }
-    let half = || col().w((layout::page_width() - 88.0) / 2.0);
-    row().px(24.0).pt(16.0).pb(24.0).gap(40.0).items_start().child(half().children(access)).child(half().children(waits))
 }

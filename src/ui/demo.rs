@@ -192,6 +192,10 @@ pub static SCENES: &[(&str, fn(&mut State))] = &[
         s.session.as_mut().unwrap().open_entry(id(3), false);
     }),
     ("preferences", |s| open(s, Page::Preferences)),
+    ("security-settings", |s| {
+        open(s, Page::Preferences);
+        s.security_settings = true;
+    }),
     ("dialog", |s| {
         open(s, Page::All);
         s.ask(super::dialog::Dialog::DeleteEntry(id(3)));

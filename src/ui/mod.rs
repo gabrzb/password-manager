@@ -186,7 +186,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
                             Page::Backup => backup::view(state, session),
                             Page::Security => security::view(state, session),
                             Page::Trash => trash::view(session),
-                            Page::Preferences => preferences::view(state),
+                            Page::Preferences => preferences::view(state, session),
                         }
                     };
                     let shown = dissolve_in(PAGE_DISSOLVE, &format!("{page:?}-{}", state.editor.active), content);
@@ -228,7 +228,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
     if let (Some(dialog), Some(session)) = (&state.dialog, &state.session) {
         stage = stage.child(dialogs::view(state, session, dialog));
     } else if let Some(notice) = &state.notice {
-        stage = stage.child(notice_bar(notice, layout::compact() && (state.creates() || state.session.is_some())));
+        stage = stage.child(notice_bar(notice, layout::compact() && state.session.is_some()));
     }
     root = root.child(stage);
     root

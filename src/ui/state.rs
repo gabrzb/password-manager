@@ -55,6 +55,8 @@ pub struct State {
     pub dialog: Option<Dialog>,
     /// The pages, over the current one when there is no room for the sidebar.
     pub menu: bool,
+    /// The preferences show the tab of the security settings.
+    pub security_settings: bool,
     /// A file window is open.
     pub picking: bool,
     pub search: TextEdit,
@@ -154,6 +156,7 @@ impl Default for State {
             editor: Editor::default(),
             dialog: None,
             menu: false,
+            security_settings: false,
             picking: false,
             search: line(),
             notice: None,
@@ -221,6 +224,7 @@ impl State {
         self.form = Form::default();
         self.dialog = None;
         self.menu = false;
+        self.security_settings = false;
         self.notice = None;
         self.login_failed = false;
         self.refresh_login();
