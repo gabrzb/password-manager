@@ -182,7 +182,7 @@ CI then tests, packages, opens each package (on Android, an x86_64 build of it) 
 
 If a tagged run fails for a passing reason or a wrong secret, fix the secret if needed and use **Re-run failed jobs**. If a file must change, release the next patch version.
 
-`gh workflow run release.yml` rehearses all of this without creating a release. It also skips the version check and the Android signing.
+`gh workflow run release.yml` rehearses all of this without creating a release. It also skips the version check, and signs only a copy of the APK, to test the key: the one it leaves for download has a throwaway key.
 
 #### Android signing key
 
@@ -194,7 +194,6 @@ keytool -exportcert -keystore ~/keepo-release.keystore -alias keepo -file ~/keep
 sha256sum ~/keepo-cert.der | cut -d' ' -f1 > android/signing-cert.sha256
 base64 -w0 ~/keepo-release.keystore | gh secret set ANDROID_KEYSTORE_BASE64
 gh secret set ANDROID_STORE_PASS
-gh secret set ANDROID_KEY_ALIAS --body keepo
 ```
 
 Commit `android/signing-cert.sha256`: `release.sh` refuses to run without it. Keep a copy of the key and its password outside GitHub: without them nobody can update the app without losing the vault.
@@ -203,9 +202,10 @@ Commit `android/signing-cert.sha256`: `release.sh` refuses to run without it. Ke
 
 - Icons: [Phosphor Icons](https://phosphoricons.com), [MIT license](assets/icons/LICENSE)
 - Font: Atkinson Hyperlegible Next, [SIL Open Font License 1.1](assets/fonts/OFL.txt)
-- Portuguese words: BIP 39 list, [MIT license](assets/words/LICENSE)
+- Portuguese words of the generator: BIP 39 list, [MIT license](assets/words/LICENSE)
+- Common Portuguese passwords: a [list](assets/words/common-pt.txt) written for Keepo, under its own license
 
-Each release also has a `THIRD-PARTY-LICENSES.txt` with the licenses of the code and assets compiled into the packages, written by [`packaging/licenses.sh`](packaging/licenses.sh).
+Each release also has a `THIRD-PARTY-LICENSES.txt` with the licenses of the code and assets in the packages, written by [`packaging/licenses.sh`](packaging/licenses.sh).
 
 ## License
 

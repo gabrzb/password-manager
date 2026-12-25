@@ -50,6 +50,9 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupA
 Filename: "{app}\keepo.exe"; Description: "{cm:LaunchProgram,Keepo}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+function SetFileAttributes(Path: String; Attributes: DWORD): BOOL;
+external 'SetFileAttributesW@kernel32.dll stdcall uninstallonly';
+
 function IsOpen(Path: String): Boolean;
 begin
   Result := False;
@@ -67,6 +70,9 @@ var
 begin
   App := ExpandConstant('{app}\keepo.exe');
   Result := True;
+  { A read-only file would look open, and could not be deleted. }
+  if FileExists(App) then
+    SetFileAttributes(App, FILE_ATTRIBUTE_NORMAL);
   while Result and FileExists(App) and IsOpen(App) do
     Result := SuppressibleMsgBox('Feche o Keepo para desinstalar.', mbError, MB_RETRYCANCEL, IDCANCEL) = IDRETRY;
 end;

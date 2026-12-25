@@ -12,10 +12,14 @@ for pair in keepo:x86_64-unknown-linux-gnu keepo:x86_64-pc-windows-msvc keepo:aa
     keepo-android:aarch64-linux-android; do
     cargo tree --locked -p "${pair%:*}" --target "${pair#*:}" -e normal --prefix none --format '{p}' >>"$tmp/tree"
 done
+docs=$(rustc --print sysroot)/share/doc/rust
+runtime=$(sed -n 's|.*type2-runtime/releases/download/\([0-9]*\)/.*|\1|p' .github/workflows/release.yml)
 cargo metadata --locked --format-version 1 >"$tmp/metadata"
 
-python3 -I - "$tmp/tree" "$tmp/metadata" <<'PY'
+python3 -I - "$tmp/tree" "$tmp/metadata" "$docs/COPYRIGHT-library.html" \
+    "packaging/appimage-runtime-$runtime-licenses.txt" <<'PY'
 import json, re, sys
+from html.parser import HTMLParser
 from pathlib import Path
 
 # Anywhere in the name, for files such as Inter-LICENSE.txt and THIRD_PARTY_NOTICES.md.
@@ -61,6 +65,26 @@ for asset in ASSETS:
     add(Path(asset), asset.rsplit("/", 1)[0])
 # Not a crate: the Android build puts it in the APK. LICENSE holds the unmodified Apache 2.0 text.
 add(Path("LICENSE"), "Kotlin standard library (Android package), Apache-2.0")
+add(Path(sys.argv[4]), "AppImage runtime (AppImage package)")
+
+class Text(HTMLParser):
+    """The page's text without its style and title."""
+    text, skipped = "", False
+    def handle_starttag(self, tag, attrs):
+        self.skipped = tag in ("style", "title")
+    def handle_endtag(self, tag):
+        self.skipped = False
+    def handle_data(self, data):
+        if not self.skipped:
+            self.text += data
+
+page = Text()
+page.feed(Path(sys.argv[3]).read_text(encoding="utf-8"))
+standard = re.sub(r"[ \t]+\n", "\n", page.text)
+standard = re.sub(r"\n{3,}", "\n\n", standard).strip()
+if "Rust Standard Library" not in standard:
+    sys.exit("FAILED: no license text for the Rust standard library")
+texts[standard] = ["Rust standard library"]
 
 sys.stdout.reconfigure(encoding="utf-8")
 print("Third-party code and assets compiled into the Keepo packages.\n")
