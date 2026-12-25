@@ -15,7 +15,7 @@ fail() {
 }
 
 opens() {
-    local pid crashes
+    local pid crashes errors
     adb logcat -b crash -c
     adb shell am start -W -n "$app/dev.rune.RuneActivity"
     pid=$(adb shell pidof "$app") || fail "$app did not start"
@@ -23,12 +23,19 @@ opens() {
     # Java exceptions, "Fatal signal" and tombstones all go to this log, with the app's name.
     crashes=$(adb logcat -d -b crash)
     [[ $crashes != *"$app"* ]] || fail "$app crashed"
+    # Rune catches panics and render failures: the process lives on, and only its log tells.
+    # Its other messages, such as falling back to the CPU renderer, are harmless.
+    errors=$(adb logcat -d --pid="$pid" -s Rune |
+        grep -E 'panic: |android render failed: |failed to bind |ANativeWindow_fromSurface returned null') || true
+    [ -z "$errors" ] || fail "$app is open but broken: $errors"
     [ "$(adb shell pidof "$app")" = "$pid" ] || fail "$app closed or restarted within 15 seconds"
     echo "OK: $app stayed open for 15 seconds"
 }
 
 adb root
 adb wait-for-device
+# The default size can lose the first lines within 15 seconds.
+adb logcat -b main -G 16M
 adb install "$apk"
 opens
 adb shell "echo kept > $marker"
