@@ -1275,3 +1275,30 @@ fn the_file_picker_of_a_phone_does_not_lock_the_vault() {
     });
     assert!(app.state().session.is_none());
 }
+
+#[test]
+fn on_a_phone_nothing_covers_a_name_or_a_button() {
+    let mut state = State::default();
+    let dir = TempDir::new();
+    demo::fill(&mut state, &dir, demo::items());
+    let mut app = App { rt: Runtime::new(state, view, (390.0, 844.0), Env::new(true, 1.0)), dir, clock: 0.0 };
+    app.settle();
+    let rect = |app: &App, key: &str| app.rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap().rect;
+
+    app.rt.update(|s, tx| {
+        s.go(Screen::Page(Page::All), tx);
+        let session = s.session.as_mut().unwrap();
+        session.open_entry(session.items[0].0, false);
+        s.copy_secret("x".into(), "Senha copiada", tx);
+    });
+    app.frame();
+    let [_, y, _, h] = rect(&app, "notice");
+    assert!(y + h <= rect(&app, "opened-delete")[1]);
+
+    // What the keyboard leaves of the page.
+    app.rt.update(|s, tx| s.computer_locked(tx));
+    app.rt.set_viewport((411.0, 520.0), 1.0);
+    app.frame();
+    let [_, y, _, h] = rect(&app, "login-vault");
+    assert!(y + h <= super::components::LoginLock::new(411.0, 520.0, 200.0).ceiling, "{y} {h}");
+}

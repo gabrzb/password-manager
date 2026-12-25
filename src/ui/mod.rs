@@ -228,7 +228,13 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
     if let (Some(dialog), Some(session)) = (&state.dialog, &state.session) {
         stage = stage.child(dialogs::view(state, session, dialog));
     } else if let Some(notice) = &state.notice {
-        stage = stage.child(notice_bar(notice, layout::compact() && state.session.is_some()));
+        // On a phone the notice stays clear of the buttons at the bottom, which are two rows on an open entry.
+        let below = match (layout::compact() && state.session.is_some(), !state.editor.active && state.opened_alone()) {
+            (false, _) => 24.0,
+            (true, false) => layout::BOTTOM_BAR + 12.0,
+            (true, true) => layout::BOTTOM_BAR + 64.0,
+        };
+        stage = stage.child(notice_bar(notice, below));
     }
     root = root.child(stage);
     root
@@ -293,7 +299,7 @@ fn dissolve_in(leave: f32, key: &str, content: El) -> El {
         .child(content)
 }
 
-fn notice_bar(notice: &state::Notice, above_bar: bool) -> El {
+fn notice_bar(notice: &state::Notice, below: f32) -> El {
     let (fill, ink) = if notice.error {
         (theme::pin_misaligned(), theme::text_on_pin())
     } else {
@@ -303,7 +309,7 @@ fn notice_bar(notice: &state::Notice, above_bar: bool) -> El {
         .key("notice-layer")
         .pin_frac(Some(0.0), None, Some(0.0), Some(0.0))
         .px(layout::margin())
-        .pb(if above_bar { layout::BOTTOM_BAR + 12.0 } else { 24.0 })
+        .pb(below)
         .justify_center()
         .child(
             row()
