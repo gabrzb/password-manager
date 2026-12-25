@@ -78,6 +78,10 @@ jobs:
           mv "$RUNNER_TEMP"/bundle/*.AppImage "dist/Keepo-$version-linux-x86_64.AppImage"
           # Rune declares no dependencies, and most of these are only looked for at run time.
           dpkg-deb -R "$RUNNER_TEMP"/bundle/*.deb "$RUNNER_TEMP/deb"
+          # Rune puts the icon in this folder whatever its size, and ours has 512 pixels.
+          mkdir -p "$RUNNER_TEMP/deb/usr/share/icons/hicolor/512x512"
+          mv "$RUNNER_TEMP/deb/usr/share/icons/hicolor/256x256/apps" "$RUNNER_TEMP/deb/usr/share/icons/hicolor/512x512/"
+          rmdir "$RUNNER_TEMP/deb/usr/share/icons/hicolor/256x256"
           echo "Depends: libc6 (>= 2.39), libfontconfig1, libgcc-s1, libvulkan1, libwayland-client0, libx11-6, libxcb1, libxkbcommon0, libxkbcommon-x11-0" >> "$RUNNER_TEMP/deb/DEBIAN/control"
           dpkg-deb --root-owner-group -b "$RUNNER_TEMP/deb" "dist/Keepo-$version-linux-amd64.deb"
       - name: Open the packages
@@ -150,8 +154,16 @@ jobs:
         run: |
           $version = (Select-String '^version = "(.*)"$' Cargo.toml).Matches[0].Groups[1].Value
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$version" packaging\windows.iss
+      # Before the first published release there is none, and the update is to the same version.
+      - name: Download the previous release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tag = gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[].tagName'
+          if ($tag) { gh release download $tag --pattern '*-setup.exe' --dir "$env:RUNNER_TEMP\previous" }
       - name: Install, open, update and uninstall the package
-        run: packaging\smoke.ps1 (Get-Item dist\*-setup.exe)
+        run: packaging\smoke.ps1 (Get-Item dist\*-setup.exe) (Get-Item "$env:RUNNER_TEMP\previous\*-setup.exe" -ErrorAction Ignore)
       - uses: actions/upload-artifact@v7
         with:
           name: package-windows
@@ -173,7 +185,7 @@ jobs:
         run: |
           rev=$(sed -n 's/^rev = "\(.*\)"$/\1/p' Cargo.toml)
           cargo install --locked --git https://github.com/anomalyco/rune --rev "$rev" rune-cli
-      # Signed with the debug key, which is enough for a rehearsal.
+      # Signed with the debug key.
       - name: Package
         run: |
           rune android build --manifest-path android/Cargo.toml --release --abi arm64-v8a --out-dir "$RUNNER_TEMP/apk"
@@ -183,18 +195,15 @@ jobs:
           [ "$GITHUB_EVENT_NAME" = push ] || version_suffix=-debug
           mv "$RUNNER_TEMP"/apk/*.apk "dist/Keepo-$version-android-arm64${version_suffix:-}.apk"
       # Apart from the build, so that no dependency's build script runs with the secrets.
+      # A rehearsal signs a copy and leaves it out of the package.
       - name: Sign
-        if: github.event_name == 'push'
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASS: ${{ secrets.ANDROID_STORE_PASS }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           fail() { echo "::error::$*"; exit 1; }
           [ -n "$KEYSTORE_BASE64" ] || fail "the secret ANDROID_KEYSTORE_BASE64 is missing"
           [ -n "$STORE_PASS" ] || fail "the secret ANDROID_STORE_PASS is missing"
-          [ -n "$KEY_ALIAS" ] || fail "the secret ANDROID_KEY_ALIAS is missing"
-          # The first job checked its format.
           expected=$(cat android/signing-cert.sha256)
 
           keystore=$RUNNER_TEMP/release.keystore
@@ -202,8 +211,12 @@ jobs:
           base64 -d <<<"$KEYSTORE_BASE64" >"$keystore" || fail "ANDROID_KEYSTORE_BASE64 is not valid base64"
           apksigner=$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
           apk=$(echo dist/*.apk)
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
+            cp "$apk" "$RUNNER_TEMP/rehearsal.apk"
+            apk=$RUNNER_TEMP/rehearsal.apk
+          fi
           # A v4 signature would be one more file in dist/.
-          "$apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS \
+          "$apksigner" sign --ks "$keystore" --ks-key-alias keepo --ks-pass env:STORE_PASS \
             --v4-signing-enabled false "$apk"
 
           # Android refuses an update signed with another key, and uninstalling deletes the vaults.
