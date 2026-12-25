@@ -23,6 +23,13 @@ jobs:
       - run: ./release.sh --check "$TAG"
         env:
           TAG: ${{ github.ref_name }}
+      # Here rather than only when signing, so that a tag without it fails in seconds.
+      - name: Check the signing certificate's fingerprint
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          [ -f android/signing-cert.sha256 ] || fail "android/signing-cert.sha256 is missing"
+          [[ $(cat android/signing-cert.sha256) =~ ^[0-9a-f]{64}$ ]] ||
+            fail "android/signing-cert.sha256 is not one line of 64 lowercase hex digits"
 
   # A rehearsal skips the check, and by default a skipped job also skips every job after it.
   tests:
@@ -184,9 +191,8 @@ jobs:
           [ -n "$KEYSTORE_BASE64" ] || fail "the secret ANDROID_KEYSTORE_BASE64 is missing"
           [ -n "$STORE_PASS" ] || fail "the secret ANDROID_STORE_PASS is missing"
           [ -n "$KEY_ALIAS" ] || fail "the secret ANDROID_KEY_ALIAS is missing"
-          [ -f android/signing-cert.sha256 ] || fail "android/signing-cert.sha256 is missing"
+          # The first job checked its format.
           expected=$(cat android/signing-cert.sha256)
-          [[ $expected =~ ^[0-9a-f]{64}$ ]] || fail "android/signing-cert.sha256 is not one line of 64 lowercase hex digits"
 
           keystore=$RUNNER_TEMP/release.keystore
           trap 'rm -f "$keystore"' EXIT
@@ -243,6 +249,10 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Not "release-...": ci.yml's group is already "Release-<ref>" here, and case is ignored.
+    concurrency:
+      group: draft-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: write
     env:
