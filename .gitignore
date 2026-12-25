@@ -15,6 +15,10 @@ plano*.md
 # Made-up vaults that every release must keep opening
 !/src/core/vault/fixtures/*.keepo
 
+# Android signing keys
+*.keystore
+*.jks
+
 # pen.dev files carry an access token
 *.pen
 /password-manager-snapshot.zip
