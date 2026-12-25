@@ -32,7 +32,13 @@ opens() {
     echo "OK: $app stayed open for 15 seconds"
 }
 
-adb root
+# Right after booting, the emulator can drop the connection.
+for attempt in 1 2 3 4 5; do
+    adb wait-for-device
+    ! adb root || break
+    [ "$attempt" -lt 5 ] || fail "adb could not become root"
+    sleep 3
+done
 adb wait-for-device
 # The default size can lose the first lines within 15 seconds.
 adb logcat -b main -G 16M
