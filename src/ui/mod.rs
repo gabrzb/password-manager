@@ -36,6 +36,8 @@ use crate::core::settings::Theme;
 const SHUTDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
 
 const DISSOLVE: f32 = 0.22;
+/// Shorter: the sidebar changes pages often.
+const PAGE_DISSOLVE: f32 = 0.12;
 
 static FONTS: &[&[u8]] = &[include_bytes!("../../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf")];
 
@@ -174,7 +176,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
                             Page::Preferences => preferences::view(state),
                         }
                     };
-                    let shown = pull_out(&format!("{page:?}-{}", state.editor.active), layout::page_width(), content);
+                    let shown = dissolve_in(PAGE_DISSOLVE, &format!("{page:?}-{}", state.editor.active), content);
                     let shown =
                         col().key("page").role("main").grow(1.0).min_w(0.0).min_h(0.0).clip_soft(0.0).child(shown);
                     let all = if layout::compact() {
@@ -259,17 +261,6 @@ fn menu(state: &State, session: &state::Session, page: Page) -> El {
                 .transition_motion(slide, slide)
                 .child(sidebar(state, session, page)),
         )
-}
-
-/// Leaves to the right like a key pulled out, over the page that comes next.
-fn pull_out(key: &str, width: f32, content: El) -> El {
-    col()
-        .key(key)
-        .w_full()
-        .h_full()
-        .transition(Transition::asymmetric(Transition::opacity(), Transition::offset(width, 0.0).fade_last(0.01)))
-        .transition_motion(Curve::tween(0.001, Easing::LINEAR), Curve::tween(0.26, Easing::EASE_IN_OUT))
-        .child(content)
 }
 
 fn dissolve(key: &str, content: El) -> El {
