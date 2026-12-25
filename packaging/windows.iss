@@ -40,11 +40,33 @@ Source: "assets\logo\icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 Name: "{autoprograms}\Keepo"; Filename: "{app}\keepo.exe"; IconFilename: "{app}\icon.ico"
 Name: "{autodesktop}\Keepo"; Filename: "{app}\keepo.exe"; IconFilename: "{app}\icon.ico"; Tasks: desktopicon
 
-; The app itself writes these two values, for "start with the computer" (login_item in rune-shell).
-; Installing leaves them alone, and uninstalling removes them.
+; For "start with the computer", the app writes the first value (login_item in rune-shell) and
+; Windows the second. Installing leaves them alone, and uninstalling removes them.
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "app.keepo.Keepo"; Flags: uninsdeletevalue dontcreatekey
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueType: none; ValueName: "app.keepo.Keepo"; Flags: uninsdeletevalue dontcreatekey
 
 [Run]
 Filename: "{app}\keepo.exe"; Description: "{cm:LaunchProgram,Keepo}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function IsOpen(Path: String): Boolean;
+begin
+  Result := False;
+  try
+    TFileStream.Create(Path, fmOpenReadWrite or fmShareDenyNone).Free;
+  except
+    Result := True;
+  end;
+end;
+
+{ Windows does not delete a running program, and only the installer knows how to close it. }
+function InitializeUninstall: Boolean;
+var
+  App: String;
+begin
+  App := ExpandConstant('{app}\keepo.exe');
+  Result := True;
+  while Result and FileExists(App) and IsOpen(App) do
+    Result := SuppressibleMsgBox('Feche o Keepo para desinstalar.', mbError, MB_RETRYCANCEL, IDCANCEL) = IDRETRY;
+end;

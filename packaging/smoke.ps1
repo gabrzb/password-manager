@@ -1,7 +1,8 @@
 #Requires -Version 7.4
 # Usage: packaging/smoke.ps1 <setup.exe>
-# Installs Keepo, opens it, updates it while it is open and uninstalls it. Fails if any step fails,
-# or if the vault, the preferences or the "start with the computer" item change when they must not.
+# Installs Keepo, opens it, updates it while it is open, checks that it refuses to uninstall while
+# open, then uninstalls it. Fails if any step fails, or if the vault, the preferences or the
+# "start with the computer" item change when they must not.
 param([Parameter(Mandatory)][string]$Setup)
 
 Set-StrictMode -Version Latest
@@ -27,10 +28,10 @@ function Assert($condition, $message) {
     if (!$condition) { throw "FAILED: $message" }
 }
 
-function Invoke-Installer($file) {
+function Invoke-Installer($file, $expected = 0) {
     # -Wait also waits for child processes: the uninstaller continues in a copy of itself.
     $process = Start-Process $file $silent -Wait -PassThru
-    Assert ($process.ExitCode -eq 0) "$file exited with code $($process.ExitCode)"
+    Assert ($process.ExitCode -eq $expected) "$file exited with code $($process.ExitCode), not $expected"
 }
 
 function Test-RunValue($name) {
@@ -67,7 +68,7 @@ try {
     Assert ($pe -match 'KERNEL32\.dll') 'dumpbin listed no imports'
     Assert (!($pe -match 'VCRUNTIME|MSVCP')) 'keepo.exe needs the Visual C++ runtime'
 
-    # What the app writes when the user turns on "start with the computer", plus another program's.
+    # What the app and Windows write for "start with the computer", plus another program's.
     foreach ($name in $loginItem, $otherItem) {
         [Microsoft.Win32.Registry]::SetValue($runKeys[0], $name, "`"$app\keepo.exe`"")
         [Microsoft.Win32.Registry]::SetValue($runKeys[1], $name, [byte[]](2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
@@ -82,6 +83,14 @@ try {
     Assert (Test-Path "$app\keepo.exe") 'the update removed Keepo'
     Assert ((Test-RunValue $loginItem) -notcontains $false) 'the update removed the login item'
     Assert-UserFiles 'the update'
+
+    $keepo = Start-Process "$app\keepo.exe" -PassThru
+    Invoke-Installer "$app\unins000.exe" 1
+    Assert (!$keepo.HasExited) 'Keepo was not open during the refused uninstall'
+    Assert ((Test-Path "$app\keepo.exe") -and (Test-Path $shortcut)) 'the refused uninstall removed files'
+    Assert ((Test-RunValue $loginItem) -notcontains $false) 'the refused uninstall removed the login item'
+    $keepo.Kill()
+    $keepo.WaitForExit()
 
     Invoke-Installer "$app\unins000.exe"
     for ($i = 0; $i -lt 30 -and (Test-Path $app); $i++) { Start-Sleep 1 }
