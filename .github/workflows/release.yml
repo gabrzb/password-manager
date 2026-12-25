@@ -23,6 +23,13 @@ jobs:
       - run: ./release.sh --check "$TAG"
         env:
           TAG: ${{ github.ref_name }}
+      # Here rather than only when signing, so that a tag without it fails in seconds.
+      - name: Check the signing certificate's fingerprint
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          [ -f android/signing-cert.sha256 ] || fail "android/signing-cert.sha256 is missing"
+          [[ $(cat android/signing-cert.sha256) =~ ^[0-9a-f]{64}$ ]] ||
+            fail "android/signing-cert.sha256 is not one line of 64 lowercase hex digits"
 
   # A rehearsal skips the check, and by default a skipped job also skips every job after it.
   tests:
@@ -149,3 +156,135 @@ jobs:
           name: package-windows
           path: dist/
           if-no-files-found: error
+
+  android:
+    name: Android
+    needs: tests
+    if: ${{ !cancelled() && needs.tests.result == 'success' }}
+    # Pinned: this image brings the Kotlin compiler, the SDK and the NDK.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --target aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - name: Install the rune command line
+        run: |
+          rev=$(sed -n 's/^rev = "\(.*\)"$/\1/p' Cargo.toml)
+          cargo install --locked --git https://github.com/anomalyco/rune --rev "$rev" rune-cli
+      # Signed with the debug key, which is enough for a rehearsal.
+      - name: Package
+        run: |
+          rune android build --manifest-path android/Cargo.toml --release --abi arm64-v8a --out-dir "$RUNNER_TEMP/apk"
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          mkdir dist
+          mv "$RUNNER_TEMP"/apk/*.apk "dist/Keepo-$version-android-arm64.apk"
+      # Apart from the build, so that no dependency's build script runs with the secrets.
+      - name: Sign
+        if: github.event_name == 'push'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_STORE_PASS }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          [ -n "$KEYSTORE_BASE64" ] || fail "the secret ANDROID_KEYSTORE_BASE64 is missing"
+          [ -n "$STORE_PASS" ] || fail "the secret ANDROID_STORE_PASS is missing"
+          [ -n "$KEY_ALIAS" ] || fail "the secret ANDROID_KEY_ALIAS is missing"
+          # The first job checked its format.
+          expected=$(cat android/signing-cert.sha256)
+
+          keystore=$RUNNER_TEMP/release.keystore
+          trap 'rm -f "$keystore"' EXIT
+          base64 -d <<<"$KEYSTORE_BASE64" >"$keystore" || fail "ANDROID_KEYSTORE_BASE64 is not valid base64"
+          apksigner=$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          apk=$(echo dist/*.apk)
+          # A v4 signature would be one more file in dist/.
+          "$apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS \
+            --v4-signing-enabled false "$apk"
+
+          # Android refuses an update signed with another key, and uninstalling deletes the vaults.
+          certs=$("$apksigner" verify --print-certs "$apk")
+          echo "$certs"
+          actual=$(sed -n 's/^.*certificate SHA-256 digest: //p' <<<"$certs" | sort -u)
+          [ "$actual" = "$expected" ] || fail "the APK is not signed with the certificate in android/signing-cert.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-android
+          path: dist/
+          if-no-files-found: error
+
+  # Apart from the job above, so that the emulator action never runs next to the secrets.
+  android-smoke:
+    name: Android (emulator)
+    needs: tests
+    if: ${{ !cancelled() && needs.tests.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --target x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - name: Install the rune command line
+        run: |
+          rev=$(sed -n 's/^rev = "\(.*\)"$/\1/p' Cargo.toml)
+          cargo install --locked --git https://github.com/anomalyco/rune --rev "$rev" rune-cli
+      - run: rune android build --manifest-path android/Cargo.toml --release --abi x86_64 --out-dir "$RUNNER_TEMP/apk"
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install, open and update the package
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          arch: x86_64
+          emulator-options: -no-window -gpu swangle -no-snapshot -noaudio -no-boot-anim
+          script: packaging/smoke-android.sh "$RUNNER_TEMP"/apk/*.apk
+
+  publish:
+    name: Draft release
+    needs: [linux, macos, windows, android, android-smoke]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Not "release-...": ci.yml's group is already "Release-<ref>" here, and case is ignored.
+    concurrency:
+      group: draft-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist
+      - name: Check the packages
+        run: |
+          cd dist
+          printf "Keepo-${TAG#v}-%s\n" android-arm64.apk linux-amd64.deb linux-x86_64.AppImage macos-arm64.dmg setup.exe >"$RUNNER_TEMP/expected"
+          diff "$RUNNER_TEMP/expected" <(LC_ALL=C ls -A) || { echo "::error::these are not the 5 expected packages"; exit 1; }
+          sha256sum -- * >"$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" .
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Keepo ${TAG#v}"
+          notes=$RUNNER_TEMP/notes.md
+          ./release.sh --notes "${TAG#v}" >"$notes"
+          # Unlike `gh release view`, the list tells "no release" from a failed request.
+          draft=$(gh release list --limit 1000 --json tagName,isDraft --jq '.[] | select(.tagName == env.TAG) | .isDraft')
+          case $draft in
+            "") gh release create "$TAG" --draft --verify-tag --title "$title" --notes-file "$notes" dist/* ;;
+            true)
+              gh release upload "$TAG" --clobber dist/*
+              gh release edit "$TAG" --title "$title" --notes-file "$notes"
+              ;;
+            *) echo "::error::$TAG is already published, or has more than one release"; exit 1 ;;
+          esac
