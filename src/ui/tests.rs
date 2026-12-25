@@ -854,6 +854,20 @@ fn an_old_password_warns_until_it_changes_or_the_warning_is_off() {
 }
 
 #[test]
+fn a_repeated_password_hangs_from_one_key_and_each_warning_is_ignored_alone() {
+    let mut app = App::open(demo::items());
+    app.click("page-Segurança");
+    let place = |app: &App, n: u8| app.rt.find(&format!("warning-{}/ignore", super::format::hex(&[n; 16]))).unwrap().1;
+    let pitch = place(&app, 5) - place(&app, 4);
+    assert_eq!(pitch, 68.0, "Correios right under Academia, on the same key");
+    assert!(place(&app, 7) - place(&app, 5) > pitch, "another password, another key");
+    app.click(&format!("warning-{}/ignore", super::format::hex(&[5; 16])));
+    let session = app.state().session.as_ref().unwrap();
+    assert!(session.entry(&[5; 16]).unwrap().ignored);
+    assert!(!session.entry(&[4; 16]).unwrap().ignored);
+}
+
+#[test]
 fn minimizing_locks_only_when_asked() {
     let mut app = App::open(demo::items());
     app.rt.update(|s, tx| s.minimized(tx));

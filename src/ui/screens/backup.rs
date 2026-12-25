@@ -99,6 +99,7 @@ pub fn view(state: &State, session: &Session) -> El {
             .child(setting(
                 "Guardar cópias por",
                 segmented(
+                Side::Secret,
                     "backup-keep",
                     "Guardar cópias por",
                     &[(Keep::Week, "1 semana"), (Keep::Month, "1 mês"), (Keep::Year, "1 ano"), (Keep::Forever, "Sempre")],

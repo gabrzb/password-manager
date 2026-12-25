@@ -1,7 +1,7 @@
 use rune::{El, Spring, Tx, el, row, text};
 
 use super::{Side, button::icon_button};
-use crate::ui::icons;
+use crate::ui::{icons, layout};
 use crate::ui::state::State;
 use crate::ui::theme::{self, BODY};
 
@@ -33,12 +33,29 @@ pub fn switch(side: Side, key: &str, label: &str, on: bool, flip: impl Fn(&mut S
 }
 
 pub fn segmented<T: Copy + PartialEq + 'static>(
+    side: Side,
     key: &str,
     label: &str,
     options: &[(T, &str)],
     current: T,
     choose: fn(&mut State, T),
 ) -> El {
+    let (track, chosen, ink, ink_chosen, ring) = match side {
+        Side::Identity => (
+            theme::surface_raised_identity(),
+            theme::action_on_identity(),
+            theme::text_on_identity(),
+            theme::text_on_action_identity(),
+            theme::focus(),
+        ),
+        Side::Secret => (
+            theme::border_on_secret(),
+            theme::surface_raised_secret(),
+            theme::text_on_secret(),
+            theme::text_on_secret(),
+            theme::focus_on_secret(),
+        ),
+    };
     let mut all = row()
         .key(key)
         .role("radiogroup")
@@ -47,7 +64,7 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
         .gap(4.0)
         .padding(4.0)
         .radius(theme::RADIUS_CONTROL)
-        .fill(theme::border_on_secret());
+        .fill(track);
     for (value, name) in options {
         let (value, on) = (*value, *value == current);
         let mut option = row()
@@ -60,12 +77,15 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
             .px(12.0)
             .center()
             .radius(7.0)
-            .hover(theme::surface_raised_secret().alpha(0.5))
-            .focus_ring(2.0, 0.0, theme::focus_on_secret())
+            .hover(chosen.alpha(if side == Side::Identity { 0.15 } else { 0.5 }))
+            .focus_ring(2.0, 0.0, ring)
             .on_press(move |s: &mut State| choose(s, value))
-            .child(text(*name).font(BODY).color(theme::text_on_secret()).a11y_hidden());
+            .child(text(*name).font(BODY).color(if on { ink_chosen } else { ink }).a11y_hidden());
         if on {
-            option = option.fill(theme::surface_raised_secret());
+            option = option.fill(chosen);
+        }
+        if layout::compact() {
+            option = option.grow(1.0);
         }
         all = all.child(option);
     }

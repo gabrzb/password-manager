@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use rune::{Color, Curve, Easing, El, GrowthSpec, Icon, ScrollSpec, Spring, Transition, Tx, col, el, icon, row, text};
 
-use super::{bar, empty, note, plain_area};
+use super::{bar, empty, note, phone_search, plain_area};
 use crate::core::model::{Content, Entry, Id, Kind};
 use crate::core::settings::Order;
 use crate::core::totp::Totp;
@@ -20,7 +20,7 @@ const FOLDER_GAP: f32 = 14.0;
 const REACH: f32 = 36.0;
 /// Narrower than this, the name of each line goes over its value.
 const STACKED: f32 = 560.0;
-const SMALL: rune::tok::TextStyle = rune::tok::TextStyle::new(13.0, 400.0);
+pub const SMALL: rune::tok::TextStyle = rune::tok::TextStyle::new(13.0, 400.0);
 pub const VALUE: rune::tok::TextStyle = rune::tok::TextStyle::new(16.0, 400.0);
 const DOT_PITCH: f32 = 13.0;
 const JOINS: Spring = Spring::new(0.276, 0.34);
@@ -142,7 +142,7 @@ pub fn view(state: &State, session: &Session, kind: Option<Kind>) -> El {
         let below = below.children(actions.into_iter().map(|action| action.h(48.0).px(8.0).grow(1.0)));
         col()
             .h_full()
-            .child(el().px(16.0).pt(8.0).pb(8.0).fill(theme::surface_identity()).child(search.w_full().h(44.0)))
+            .child(phone_search(search))
             .child(content.grow(1.0).min_h(0.0))
             .child(below.children((!selecting).then(|| new_button(kind))))
     };
