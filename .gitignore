@@ -11,6 +11,8 @@ plano*.md
 *.keepo
 *.lacre
 *.csv
+# Made-up vaults that every release must keep opening
+!/src/core/vault/fixtures/*.keepo
 
 # pen.dev files carry an access token
 *.pen
