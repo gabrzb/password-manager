@@ -228,7 +228,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
     if let (Some(dialog), Some(session)) = (&state.dialog, &state.session) {
         stage = stage.child(dialogs::view(state, session, dialog));
     } else if let Some(notice) = &state.notice {
-        stage = stage.child(notice_bar(notice, layout::compact() && state.creates()));
+        stage = stage.child(notice_bar(notice, layout::compact() && (state.creates() || state.session.is_some())));
     }
     root = root.child(stage);
     root

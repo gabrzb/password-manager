@@ -597,7 +597,7 @@ fn detail_value(content: &str) -> El {
 }
 
 /// A button with a name, or only its icon where lines are short.
-fn line_button(tone: Tone, key: &str, glyph: &'static Icon, label: &str, short: &str) -> El {
+pub fn line_button(tone: Tone, key: &str, glyph: &'static Icon, label: &str, short: &str) -> El {
     if opened_width() >= STACKED {
         return button(tone, key, Some(glyph), short).label(label);
     }
