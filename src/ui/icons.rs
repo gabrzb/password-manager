@@ -11,6 +11,7 @@ pub static EYE_SLASH: Icon = Icon::svg("eye-slash", include_str!("../../assets/i
 pub static EYE: Icon = Icon::svg("eye", include_str!("../../assets/icons/eye.svg"));
 pub static FOLDER_PLUS: Icon = Icon::svg("folder-plus", include_str!("../../assets/icons/folder-plus.svg"));
 pub static HOUSE: Icon = Icon::svg("house", include_str!("../../assets/icons/house.svg"));
+pub static INFO: Icon = Icon::svg("info", include_str!("../../assets/icons/info.svg"));
 pub static KEY: Icon = Icon::svg("key", include_str!("../../assets/icons/key.svg"));
 pub static LIST: Icon = Icon::svg("list", include_str!("../../assets/icons/list.svg"));
 pub static MAGNIFYING_GLASS: Icon = Icon::svg("magnifying-glass", include_str!("../../assets/icons/magnifying-glass.svg"));

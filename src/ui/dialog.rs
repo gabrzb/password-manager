@@ -35,6 +35,7 @@ pub enum Dialog {
     Restore { backup: PathBuf, needs_key_file: bool },
     DeleteVault,
     Discard(Screen),
+    Info,
 }
 
 impl State {
@@ -155,7 +156,7 @@ impl State {
             Dialog::RemoveKeyFile => self.remove_key_file(),
             Dialog::Restore { backup, needs_key_file } => self.restore(backup, needs_key_file),
             Dialog::DeleteVault => self.delete_vault(),
-            Dialog::MoveTo(_) => {}
+            Dialog::MoveTo(_) | Dialog::Info => {}
         }
     }
 

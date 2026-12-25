@@ -157,7 +157,6 @@ pub fn view(state: &State, session: &Session, kind: Option<Kind>) -> El {
             &icons::MAGNIFYING_GLASS,
             theme::pin_setting(),
             "Nada achado",
-            "Nenhum registro combina com a busca.",
             [clear],
         );
         return frame(toolbar(state, session, kind), plain_area(nothing));
@@ -177,7 +176,7 @@ pub fn view(state: &State, session: &Session, kind: Option<Kind>) -> El {
     }
     let beside = match open {
         Some((id, entry)) => open_entry(state, session, id, entry),
-        None => text("Escolha um registro para ver.").font(BODY).color(theme::text_on_secret_muted()).pt(24.0).pl(64.0),
+        None => el(),
     };
     let (width, height) = (layout::page_width(), layout::size().1 - 72.0);
     let beside = el().absolute(list_width(), 0.0).size(width - list_width(), height).child(beside);
@@ -243,18 +242,18 @@ fn new_folder(kind: Kind) -> El {
 }
 
 fn nothing_yet(state: &State, kind: Option<Kind>) -> El {
-    let (title, hint) = match kind {
-        None => ("Cofre vazio", "Crie o primeiro ou traga as senhas do navegador."),
-        Some(Kind::Password) => ("Nenhuma senha", "Crie a primeira ou traga as senhas do navegador."),
-        Some(Kind::Note) => ("Nenhuma nota", "Guarde códigos e textos que só você deve ler."),
-        Some(Kind::Wifi) => ("Nenhuma rede", "Guarde o nome e a senha das suas redes."),
+    let title = match kind {
+        None => "Cofre vazio",
+        Some(Kind::Password) => "Nenhuma senha",
+        Some(Kind::Note) => "Nenhuma nota",
+        Some(Kind::Wifi) => "Nenhuma rede",
     };
     let mut buttons: Vec<El> = (!layout::compact()).then(|| new_button(kind)).into_iter().collect();
     if matches!(kind, None | Some(Kind::Password)) {
         buttons.push(import_button(Tone::QuietOnSecret, state));
     }
     let (glyph, color) = kind.map_or((&icons::ROWS, theme::pin_setting()), |kind| (glyph(kind), pin_color(kind)));
-    empty(glyph, color, title, hint, buttons)
+    empty(glyph, color, title, buttons)
 }
 
 fn plain(entries: &[(&Id, &Entry)]) -> Vec<Row> {

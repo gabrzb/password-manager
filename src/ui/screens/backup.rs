@@ -9,7 +9,7 @@ use crate::core::vault::backup::{Backup, State as Copy};
 use crate::core::vault::retention::Keep;
 use crate::ui::components::pen::{Pen, rounded};
 use crate::ui::components::{
-    Frame, Place, Side, Tone, button, corridor, disabled, places, search_field, segmented, stepper, switch,
+    Frame, Place, Side, Tone, button, corridor, disabled, info_button, places, search_field, segmented, stepper, switch,
 };
 use crate::ui::screens::entries::VALUE;
 use crate::ui::state::{BACKUP_CELLS, Session, State};
@@ -40,18 +40,17 @@ pub fn view(state: &State, session: &Session) -> El {
             &icons::ARCHIVE,
             theme::pin_setting(),
             "Cópia do cofre",
-            "O cofre some se o app for desinstalado. Guarde uma cópia em outro lugar. Ela é cifrada com a senha do cofre, e você abre em Trocar de cofre, Buscar arquivo.",
             [save],
         )));
     }
     let Some(folder) = state.backup_folder() else {
         let choose = button(Tone::PrimaryOnSecret, "choose", None, "Escolher pasta")
             .on_press(|s: &mut State, tx: &mut Tx| s.choose_backup_folder(false, tx));
-        return col().h_full().child(title_bar(el(), Vec::new())).child(plain_area(empty(
+        let info = (!layout::compact()).then(info_button);
+        return col().h_full().child(title_bar(el(), info.into_iter().collect())).child(plain_area(empty(
             &icons::ARCHIVE,
             theme::pin_setting(),
             "Sem backup",
-            "Escolha uma pasta, de preferência em outro disco. O Keepo só grava nela quando você mandar ou ligar o backup automático. As cópias são cifradas com a senha do cofre.",
             [choose],
         )));
     };
@@ -89,7 +88,7 @@ pub fn view(state: &State, session: &Session) -> El {
         .center_y()
         .justify_between()
         .child(search.w(372.0))
-        .child(back_up_button(Tone::PrimaryOnSecret, session));
+        .child(row().gap(12.0).child(info_button()).child(back_up_button(Tone::PrimaryOnSecret, session)));
     page.child(bar).child(list.child(copies(state, session, [width, height - SETTINGS - SEARCH]))).child(settings)
 }
 
@@ -124,7 +123,7 @@ fn copies(state: &State, session: &Session, [width, least]: [f32; 2]) -> El {
         .collect();
     backups.sort_by_key(|(backup, _)| std::cmp::Reverse(backup.taken));
     if backups.is_empty() {
-        let nothing = text("Nenhuma cópia combina com a busca.").font(BODY).color(theme::text_on_secret());
+        let nothing = text("Nada achado").font(BODY).color(theme::text_on_secret());
         return el().w_full().h(least).px(layout::margin()).pt(24.0).fill(theme::copy_new()).child(nothing);
     }
     let compact = layout::compact();
@@ -305,16 +304,15 @@ fn no_copies(session: &Session, size: [f32; 2]) -> El {
     let mut pen = Pen::new();
     pen.dashed(&rounded(1.0, 1.0, inside[0] - 2.0, inside[1] - 2.0, [14.0; 2]), 2.0, 10.0, theme::text_on_safe());
     let ink = theme::text_on_safe();
-    let hint = if session.backups.is_some() { "0 cópias nesta pasta" } else { "A pasta ainda não foi lida" };
     let words = col()
         .gap(4.0)
         .child(text("Nenhum").font(if compact { HEADLINE } else { DISPLAY }).color(ink))
-        .child(text(hint).font(VALUE).color(ink));
+        .children(session.backups.is_none().then(|| text("A pasta ainda não foi lida").font(VALUE).color(ink)));
     let make = back_up_button(Tone::PrimaryOnIdentity, session);
     let content = if compact {
         col().px(16.0).justify_center().gap(16.0).child(words).child(make.h(52.0).w_full())
     } else {
-        row().px(28.0).center_y().justify_between().child(words).child(make.h(56.0).px(24.0))
+        row().px(28.0).center_y().justify_between().child(words).child(row().gap(12.0).center_y().child(info_button()).child(make.h(56.0).px(24.0)))
     };
     el().size(width, height)
         .child(corridor(size, &frames, theme::corridor_end(), true))
@@ -348,13 +346,8 @@ fn change_button() -> El {
         .on_press(|s: &mut State, tx: &mut Tx| s.choose_backup_folder(false, tx))
 }
 
-fn automatic_label(on: bool) -> El {
-    let (ink, muted) = (theme::text_on_identity(), theme::text_on_identity_muted());
-    let when = if on { "Todo dia e ao fechar o cofre" } else { "Só quando você mandar" };
-    col()
-        .gap(4.0)
-        .child(text("Backup automático").font(BODY).color(ink).a11y_hidden())
-        .child(text(when).font(BODY).color(muted))
+fn automatic_label() -> El {
+    text("Backup automático").font(BODY).color(theme::text_on_identity()).a11y_hidden()
 }
 
 fn automatic_switch(on: bool) -> El {
@@ -384,7 +377,7 @@ fn settings(state: &State, session: &Session, folder: &Path) -> El {
         .child(place(session, folder))
         .child(change_button())
         .child(el().grow(1.0))
-        .child(automatic_label(on))
+        .child(automatic_label())
         .child(automatic_switch(on));
     if on {
         let label = (layout::page_width() >= 1100.0).then(|| hour_label().ml(24.0));
@@ -405,6 +398,6 @@ fn settings_on_phone(state: &State, session: &Session, folder: &Path) -> El {
         .fill(theme::surface_identity())
         .child(progress(session))
         .child(line().child(place(session, folder)).child(change_button()))
-        .child(line().child(automatic_label(on)).child(automatic_switch(on)))
+        .child(line().child(automatic_label()).child(automatic_switch(on)))
         .children(on.then(|| line().child(hour_label()).child(hour(state))))
 }

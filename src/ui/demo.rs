@@ -250,6 +250,14 @@ pub static SCENES: &[(&str, fn(&mut State))] = &[
         s.show(Screen::Page(Page::Trash));
     }),
     ("empty-trash", |s| open_empty(s, Page::Trash)),
+    ("info-security", |s| {
+        open(s, Page::Security);
+        s.ask(super::dialog::Dialog::Info);
+    }),
+    ("info-generator", |s| {
+        open(s, Page::Generator);
+        s.ask(super::dialog::Dialog::Info);
+    }),
     ("history", |s| {
         open_with_history(s);
         s.session.as_mut().unwrap().open_entry(id(3), false);

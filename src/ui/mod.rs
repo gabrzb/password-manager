@@ -8,6 +8,7 @@ mod editor;
 mod files;
 mod format;
 mod icons;
+mod info;
 mod jobs;
 mod keyfile;
 mod layout;
@@ -24,6 +25,7 @@ use rune::{
 };
 
 use components::{Safe, icon_button, sidebar, title};
+use dialog::Dialog;
 use screens::{
     backup, create, dialogs, editor as editor_screen, entries, generator, home, login, preferences, security, trash,
     vaults,
@@ -187,7 +189,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
                             Page::Generator => generator::view(session),
                             Page::Backup => backup::view(state, session),
                             Page::Security => security::view(state, session),
-                            Page::Trash => trash::view(session),
+                            Page::Trash => trash::view(state, session),
                             Page::Preferences => preferences::view(state, session),
                         }
                     };
@@ -263,7 +265,10 @@ fn top_bar(state: &State, page: Page) -> El {
         .center_y()
         .fill(theme::surface_navigation())
         .child(lead)
-        .child(text(name).font(TITLE).color(ink).truncate())
+        .child(text(name).font(TITLE).color(ink).truncate().grow(1.0).min_w(0.0))
+        .children(info::about(state).map(|_| {
+            icon_button("info", &icons::INFO, "Sobre esta página", ink).on_press(|s: &mut State| s.ask(Dialog::Info))
+        }))
 }
 
 fn menu(state: &State, session: &state::Session, page: Page) -> El {
