@@ -9,7 +9,7 @@ use crate::ui::{format, icons, layout};
 const BOLT: Spring = Spring::new(0.28, 0.12);
 
 fn item_height() -> f32 {
-    if layout::compact() { 44.0 } else { 36.0 }
+    if layout::compact() { 44.0 } else { 40.0 }
 }
 
 pub fn title(page: Page) -> &'static str {
@@ -41,7 +41,7 @@ fn bolt_top(page: Page) -> f32 {
         Page::Trash => (8, 2),
         Page::Preferences => (9, 2),
     };
-    76.0 + index as f32 * (item_height() + 4.0) + lines as f32 * 21.0
+    72.0 + index as f32 * item_height() + lines as f32 * 21.0
 }
 
 pub fn sidebar(state: &State, session: &Session, current: Page) -> El {
@@ -58,7 +58,6 @@ pub fn sidebar(state: &State, session: &Session, current: Page) -> El {
         .w(width)
         .h_full()
         .padding(16.0)
-        .gap(4.0)
         .fill(theme::surface_navigation())
         .child(
             el().key("bolt")
@@ -123,7 +122,7 @@ pub fn sidebar(state: &State, session: &Session, current: Page) -> El {
 }
 
 fn line(key: &str) -> El {
-    el().key(key).h(1.0).ml(12.0).mr(12.0).mt(8.0).mb(8.0).fill(theme::border_on_identity()).a11y_hidden()
+    el().key(key).h(1.0).ml(12.0).mr(12.0).mt(10.0).mb(10.0).fill(theme::border_on_identity()).a11y_hidden()
 }
 
 fn entry(page: Page, current: bool, glyph: &'static Icon, color: Color, label: &str, total: Option<usize>) -> El {

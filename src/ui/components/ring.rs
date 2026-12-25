@@ -2,7 +2,7 @@ use std::f32::consts::TAU;
 
 use rune::{El, LineCap, Path, Shape, canvas, el};
 
-use super::lock::chance;
+use super::pen::chance;
 use crate::ui::theme;
 
 const RAIL: f32 = 16.0;

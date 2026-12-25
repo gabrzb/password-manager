@@ -111,7 +111,6 @@ pub fn floating_button(key: &str, glyph: &'static Icon, label: &str) -> El {
         .center()
         .radius(28.0)
         .fill(theme::pin_password())
-        .border(2.0, theme::text_on_pin())
         .focus_ring(3.0, 1.0, theme::focus())
         .child(icon(glyph, 24.0).color(theme::text_on_pin()))
 }

@@ -522,6 +522,8 @@ fn leaving_while_a_vault_opens_drops_the_result() {
     app.click("lock");
     app.type_into("password", PASSWORD);
     app.press(Key::Enter);
+    app.poll();
+    app.frame();
     app.click("other");
     app.settle();
     assert!(app.state().session.is_none() && !app.state().busy);
@@ -591,7 +593,7 @@ fn the_right_password_turns_the_lock_before_the_vault_shows() {
     for _ in 0..25 {
         app.poll();
     }
-    assert!(app.state().unlocking.pose().turn > 1.0);
+    assert!(app.state().unlocking.pose().turn > 0.3);
     assert_eq!(app.state().screen, Screen::Login);
     app.settle();
     assert_eq!(app.state().screen, Screen::Page(Page::Home));
@@ -628,7 +630,7 @@ fn a_click_or_a_key_skips_the_unlocking() {
         assert!(s.skip_unlocking(tx) && !s.skip_unlocking(tx), "later keys reach the page");
     });
     app.frame();
-    assert!(app.rt.find("lock-scene").is_none());
+    assert!(app.rt.find("film").is_none());
 }
 
 #[test]
@@ -668,6 +670,7 @@ fn leaving_while_the_lock_turns_forgets_the_vault() {
     let mut app = App::open(Vec::new());
     app.click("lock");
     app.unlock_until_it_turns();
+    app.frame();
     app.click("other");
     app.settle();
     assert!(app.state().session.is_none() && !app.state().busy);

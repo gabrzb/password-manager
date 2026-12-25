@@ -7,7 +7,9 @@ const PHONE_WIDTH: f32 = 360.0;
 /// Height that a floating button takes at the bottom of a page.
 pub const FLOATING_ROOM: f32 = 88.0;
 const SIDEBAR: f32 = 240.0;
-const NAME_SIDE: f32 = 380.0;
+const NAME_SIDE: f32 = 400.0;
+/// Height of the bar with the name of the page, on a phone.
+pub const TOP_BAR: f32 = 56.0;
 
 #[derive(Clone, Copy)]
 struct Layout {
@@ -61,15 +63,4 @@ pub fn margin() -> f32 {
 /// A phone on its side, or a small one with the keyboard open: no height to spare for drawings.
 pub fn short() -> bool {
     compact() && size().1 < 400.0
-}
-
-/// Share of the login screen taken by the drawing of the lock.
-pub fn lock_share() -> f32 {
-    if short() {
-        0.0
-    } else if compact() {
-        0.42
-    } else {
-        0.64
-    }
 }

@@ -8,7 +8,7 @@ use crate::core::model::{Content, Entry, Id, Kind};
 use crate::core::settings::Order;
 use crate::core::totp::Totp;
 use crate::ui::components::{
-    Side, TYPED, Tone, button, closed_secret, disabled, floating_button, icon_button, key_link, key_on_ring, key_ring,
+    Side, Tone, button, closed_secret, disabled, floating_button, icon_button, key_link, key_on_ring, key_ring,
     large_secret, search_field, split,
 };
 use crate::ui::dialog::Dialog;
@@ -19,6 +19,7 @@ use crate::ui::{format, icons, layout};
 const ROW: f32 = 48.0;
 const FOLDER_ROW: f32 = 44.0;
 const TAG_GAP: f32 = 28.0;
+const JOINS: Spring = Spring::new(0.276, 0.34);
 const STRETCH: Spring = Spring::new(0.307, 0.12);
 const LAST_STAGGERED: usize = 15;
 
@@ -379,7 +380,7 @@ fn folder(session: &Session, id: Option<Id>, name: &str, count: usize, warned: u
 fn takes_entries(row: El, folder: Option<Id>) -> El {
     row.on_payload_drop_as::<State, Dragged>(move |s, dragged, _, tx| {
         tx.animated();
-        tx.motion(TYPED);
+        tx.motion(JOINS);
         s.move_entries(&HashSet::from([dragged.0]), folder);
     })
 }

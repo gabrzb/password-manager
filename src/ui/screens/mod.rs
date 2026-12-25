@@ -128,13 +128,6 @@ fn empty(glyph: &'static Icon, color: Color, title: &str, hint: &str, buttons: i
         .h_full()
 }
 
-fn blank(title: &str, hint: &str) -> El {
-    col()
-        .gap(8.0)
-        .child(text(title).font(TITLE).color(theme::text_on_identity()))
-        .child(text(hint).font(BODY).color(theme::text_on_identity_muted()).wrap())
-}
-
 fn setting(label: &str, control: El) -> El {
     if layout::compact() {
         return row()
