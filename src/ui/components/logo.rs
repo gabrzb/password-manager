@@ -1,24 +1,42 @@
-use std::f32::consts::TAU;
-
-use rune::{El, FillRule, Path, Shape, canvas};
+use rune::{Color, El, FillRule, Path, Shape, canvas};
 
 use crate::ui::theme;
 
-/// A key whose teeth are the three kinds of entry.
+const LETTERS: [&str; 5] = [
+    "M0 2.5q0-1.5 1.5-1.5l23 0q1.5 0 1.5 1.5l0 21q0 1.5 1.06 0.44l21.88-21.88q1.06-1.06 2.56-1.06l35 0q1.5 0 1.5 1.5l0 1q0 1.5-1.06 2.56l-35.88 35.88q-1.06 1.06-1.06 2.56l0 9q0 1.5 1.06 2.56l35.88 35.88q1.06 1.06 1.06 2.56l0 1q0 1.5-1.5 1.5l-35 0q-1.5 0-2.56-1.06l-21.88-21.88q-1.06-1.06-1.06 0.44l0 21q0 1.5-1.5 1.5l-23 0q-1.5 0-1.5-1.5z",
+    "M97 2.5q0-1.5 1.5-1.5l73 0q1.5 0 1.5 1.5l0 21q0 1.5-1.5 1.5l-33 0q-1.5 0-2.56 1.06l-11.88 11.88q-1.06 1.06-1.06 2.56l0 17q0 1.5 1.06 2.56l11.88 11.88q1.06 1.06 2.56 1.06l33 0q1.5 0 1.5 1.5l0 21q0 1.5-1.5 1.5l-73 0q-1.5 0-1.5-1.5z",
+    "M182 2.5q0-1.5 1.5-1.5l73 0q1.5 0 1.5 1.5l0 21q0 1.5-1.5 1.5l-23 0q-1.5 0-2.56 1.06l-11.88 11.88q-1.06 1.06-1.06 2.56l0 17q0 1.5 1.06 2.56l11.88 11.88q1.06 1.06 2.56 1.06l23 0q1.5 0 1.5 1.5l0 21q0 1.5-1.5 1.5l-73 0q-1.5 0-1.5-1.5z",
+    "M268.5 1h46.5a35 35 0 0 1 0 70h-22v24.5q0 1.5-1.5 1.5h-23q-1.5 0-1.5-1.5v-93q0-1.5 1.5-1.5zm32.5 24l-8 8v6l8 8h14a11 11 0 0 0 0-22z",
+    "M408 0a49 49 0 1 0 0 98 49 49 0 1 0 0-98zm0 28a21 21 0 1 1 0 42 21 21 0 1 1 0-42z",
+];
+
+/// The same in every theme, unlike the marks of the entry kinds.
+const PINS: [(&str, u32); 3] = [
+    (
+        "M86.5 33q1.5 0 1.5 1.5l0 29q0 1.5-1.5 1.5l-13.69 0q-1.5 0-2.56-1.06l-11.19-11.19q-1.06-1.06-1.06-2.56l0-2.38q0-1.5 1.06-2.56l11.19-11.19q1.06-1.06 2.56-1.06z",
+        0xEFD09E,
+    ),
+    (
+        "M171.5 33q1.5 0 1.5 1.5l0 29q0 1.5-1.5 1.5l-29.69 0q-1.5 0-2.56-1.06l-7.19-7.19q-1.06-1.06-1.06-2.56l0-10.38q0-1.5 1.06-2.56l7.19-7.19q1.06-1.06 2.56-1.06z",
+        0xD2D8B3,
+    ),
+    (
+        "M256.5 33q1.5 0 1.5 1.5l0 29q0 1.5-1.5 1.5l-19.69 0q-1.5 0-2.56-1.06l-7.19-7.19q-1.06-1.06-1.06-2.56l0-10.38q0-1.5 1.06-2.56l7.19-7.19q1.06-1.06 2.56-1.06z",
+        0x90A9B7,
+    ),
+];
+
+/// The Keepo wordmark, with a lock pin in each of the first three letters.
 pub fn logo() -> El {
     let ink = theme::text_on_identity();
-    let bow = Path::arc([9.0, 12.0], 9.0, 0.0, TAU).close();
-    let hole = (0..=24).fold(bow, |path, k| {
-        let angle = TAU * k as f32 / 24.0;
-        let point = [6.5 + 2.8 * angle.cos(), 12.0 + 2.8 * angle.sin()];
-        if k == 0 { path.move_to(point) } else { path.line_to(point) }
-    });
-    let mut shape = Shape::new()
-        .fill_path_with(&hole.close(), FillRule::EvenOdd, ink)
-        .rounded_rect([16.0, 9.0, 20.0, 5.0], 2.5, ink);
-    let teeth = [(19.0, 8.0, theme::mark_password()), (25.0, 6.0, theme::mark_note()), (31.0, 9.0, theme::mark_wifi())];
-    for (x, length, color) in teeth {
-        shape = shape.rounded_rect_corners([x, 14.0, 4.5, length], [0.0, 0.0, 2.0, 2.0], color);
-    }
-    canvas(shape).size(36.0, 24.0).a11y_hidden()
+    let letters = LETTERS.map(|d| (d, ink)).into_iter();
+    let shape = letters
+        .chain(PINS.map(|(d, color)| (d, Color::srgb(color))))
+        .fold(Shape::new(), |shape, (d, color)| {
+            shape.fill_path_with(&Path::from_svg(d), FillRule::EvenOdd, color)
+        });
+    canvas(shape.view_box(457.0, 98.0))
+        .size(114.25, 24.5)
+        .role("img")
+        .label("Keepo")
 }
