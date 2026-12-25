@@ -1,7 +1,9 @@
 use rune::{Color, El, Icon, icon, row, text};
 
-use crate::ui::layout;
+use crate::ui::dialog::Dialog;
+use crate::ui::state::State;
 use crate::ui::theme::{self, BODY};
+use crate::ui::{icons, layout};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Tone {
@@ -95,6 +97,15 @@ pub fn icon_button(key: &str, glyph: &'static Icon, label: &str, ink: Color) -> 
         .hover(ink.alpha(0.12))
         .focus_ring(2.0, 0.0, theme::focus())
         .child(icon(glyph, 20.0).color(ink))
+}
+
+/// Opens what is worth knowing about the page, over its light half.
+pub fn info_button() -> El {
+    icon_button("info", &icons::INFO, "Sobre esta página", theme::text_on_secret())
+        .size(theme::CONTROL_HEIGHT, theme::CONTROL_HEIGHT)
+        .fill(theme::surface_raised_secret())
+        .border(1.0, theme::border_on_secret())
+        .on_press(|s: &mut State| s.ask(Dialog::Info))
 }
 
 /// The main action of a page on a phone, within reach of the thumb.

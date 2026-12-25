@@ -1302,3 +1302,29 @@ fn on_a_phone_nothing_covers_a_name_or_a_button() {
     let [_, y, _, h] = rect(&app, "login-vault");
     assert!(y + h <= super::components::LoginLock::new(411.0, 520.0, 200.0).ceiling, "{y} {h}");
 }
+
+#[test]
+fn pages_worth_explaining_open_what_there_is_to_know() {
+    for size in [(1280.0, 760.0), (390.0, 844.0)] {
+        for items in [Vec::new(), demo::items()] {
+            let dir = TempDir::new();
+            let mut state = State::default();
+            demo::fill(&mut state, &dir, items);
+            let mut app = App { rt: Runtime::new(state, view, size, Env::new(true, 1.0)), dir, clock: 0.0 };
+            app.settle();
+            for page in [Page::Home, Page::Generator, Page::Backup, Page::Security, Page::Trash] {
+                app.rt.update(move |s, tx| s.go(Screen::Page(page), tx));
+                app.frame();
+                app.click("info");
+                assert!(matches!(app.state().dialog, Some(Dialog::Info)), "{page:?} {size:?}");
+                app.click("dialog-cancel");
+                assert!(app.state().dialog.is_none());
+            }
+            for page in [Page::All, Page::Kind(Kind::Password), Page::Preferences] {
+                app.rt.update(move |s, tx| s.go(Screen::Page(page), tx));
+                app.frame();
+                assert!(app.rt.find("info").is_none(), "{page:?} {size:?}");
+            }
+        }
+    }
+}

@@ -3,7 +3,7 @@ use rune::{Align, El, ScrollSpec, Tx, col, el, icon, row, text};
 use super::entries::{glyph, mark_color, pin_color};
 use crate::core::health::Problem;
 use crate::core::model::{Entry, Kind};
-use crate::ui::components::{Pin, Side, Tone, VaultLock, button, icon_button, search_field};
+use crate::ui::components::{Pin, Side, Tone, VaultLock, button, icon_button, info_button, search_field};
 use crate::ui::format;
 use crate::ui::icons;
 use crate::ui::layout;
@@ -78,7 +78,7 @@ fn desktop(state: &State, session: &Session) -> El {
                 .center_y()
                 .justify_between()
                 .child(search(state, session).w(372.0))
-                .child(super::entries::new_button(None)),
+                .child(row().gap(12.0).child(info_button()).child(super::entries::new_button(None))),
         )
         .child(summary(session).absolute(24.0, 84.0).w(width - 48.0));
     for (k, (entry, problem)) in entries.iter().enumerate() {
@@ -165,20 +165,15 @@ fn summary(session: &Session) -> El {
         button(Tone::PrimaryOnSecret, "import", None, "Importar CSV")
             .on_press(|s: &mut State, tx: &mut Tx| s.choose_csv(tx))
     };
-    let (title, detail, action) = if total == 0 {
+    let (title, action) = if total == 0 {
         let title = if session.total(None) == 0 { "Cofre vazio" } else { "Nenhuma senha" };
-        (title.to_string(), "Crie a primeira senha ou traga as do navegador.".into(), Some(import()))
+        (title.to_string(), Some(import()))
     } else if warnings == 0 {
-        ("Tudo na linha".into(), format!("{} sem aviso.", format::kind_count(Some(Kind::Password), total)), None)
+        ("Tudo na linha".into(), None)
     } else {
-        let detail = match total - warnings {
-            0 => String::new(),
-            1 => "A outra está segura.".into(),
-            left => format!("As outras {left} estão seguras."),
-        };
         let fix = button(Tone::PrimaryOnSecret, "fix", None, "Ver os avisos")
             .on_press(|s: &mut State, tx: &mut Tx| s.go(Screen::Page(Page::Security), tx));
-        (format!("{} fora da linha", format::kind_count(Some(Kind::Password), warnings)), detail, Some(fix))
+        (format!("{} fora da linha", format::kind_count(Some(Kind::Password), warnings)), Some(fix))
     };
     let compact = layout::compact();
     col()
@@ -190,26 +185,19 @@ fn summary(session: &Session) -> El {
                 .color(theme::text_on_secret())
                 .truncate(),
         )
-        .child(
-            row()
-                .gap(if compact { 12.0 } else { 16.0 })
-                .center_y()
-                .children(action.map(|action| if compact { action.h(44.0) } else { action }))
-                .child(text(detail).font(BODY).color(theme::text_on_secret_muted()).wrap().shrink()),
-        )
+        .children(action.map(|action| row().child(if compact { action.h(44.0) } else { action })))
 }
 
 fn used(session: &Session, width: f32) -> El {
+    if session.used.is_empty() {
+        return el();
+    }
     let compact = layout::compact();
     let list = col()
         .key("used")
         .w(width)
         .gap(if compact { 4.0 } else { 16.0 })
         .child(text("Usados agora").font(TITLE).color(theme::text_on_identity()));
-    if session.used.is_empty() {
-        let hint = "Os registros que você usar aparecem aqui até o cofre ser bloqueado.";
-        return list.child(text(hint).font(BODY).color(theme::text_on_identity_muted()).wrap());
-    }
     let zone = jiff::tz::TimeZone::system();
     let count = if compact { 2 } else { SHOWN_USED };
     let gap = 40.0;

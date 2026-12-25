@@ -3,11 +3,11 @@ use rune::{El, ScrollSpec, Tx, col, row, text};
 use super::entries::line_button;
 use super::title_bar;
 use crate::core::model::{Id, Kind};
-use crate::ui::components::{Side, Tone, button, field, labeled, name_side, section, segmented, split, stepper, switch};
+use crate::ui::components::{Side, Tone, button, field, info_button, labeled, name_side, section, segmented, split, stepper, switch};
 use crate::ui::editor::Editor;
 use crate::ui::state::{Session, State};
 use crate::ui::theme::{self, BODY, TITLE};
-use crate::ui::{format, icons, layout};
+use crate::ui::{format, icons, info, layout};
 
 pub fn view(state: &State, session: &Session) -> El {
     let editor = &state.editor;
@@ -39,7 +39,8 @@ pub fn view(state: &State, session: &Session) -> El {
         return col().h_full().child(both.grow(1.0).min_h(0.0).scroll(ScrollSpec::default())).child(foot);
     }
     let heading = text(editor.title()).key("editor-title").font(TITLE).color(theme::text_on_identity());
-    let page = col().h_full().child(title_bar(heading, vec![cancel, save]));
+    let info = info::beside_actions(state).then(info_button);
+    let page = col().h_full().child(title_bar(heading, info.into_iter().chain([cancel, save]).collect()));
     page.child(
         split(
             identity(editor, session).h_full().scroll(ScrollSpec::default()),
@@ -157,14 +158,11 @@ fn secret(editor: &Editor, session: &Session) -> El {
     if editor.kind == Kind::Password {
         let label = "Chave 2FA (opcional)";
         let hint = "Chave em texto ou link otpauth://";
-        let warning = "Junta a senha e o segundo fator no mesmo cofre: quem abrir o cofre terá os dois.";
-        all = all
-            .child(labeled(
-                side,
-                label,
-                tall(field(side, "totp", None, label, hint, &editor.totp, |s| &mut s.editor.totp)),
-            ))
-            .child(text(warning).font(BODY).color(theme::text_on_secret_muted()).wrap());
+        all = all.child(labeled(
+            side,
+            label,
+            tall(field(side, "totp", None, label, hint, &editor.totp, |s| &mut s.editor.totp)),
+        ));
     }
     let label = if editor.kind == Kind::Note { "Texto" } else { "Anotações" };
     let notes = field(side, "notes", None, label, "", &editor.notes, |s| &mut s.editor.notes);

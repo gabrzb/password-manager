@@ -5,7 +5,7 @@ use crate::ui::components::{Side, Tone, button, disabled, field, icon_button, la
 use crate::ui::dialog::Dialog;
 use crate::ui::state::{Session, State};
 use crate::ui::theme::{self, BODY, TITLE};
-use crate::ui::{format, icons, layout};
+use crate::ui::{format, icons, info, layout};
 
 fn password_field(key: &str, label: &str, edit: &rune::TextEdit, lens: fn(&mut State) -> &mut rune::TextEdit) -> El {
     labeled(Side::Secret, label, field(Side::Secret, key, None, label, "", edit, lens))
@@ -47,7 +47,7 @@ pub fn view(state: &State, session: &Session, dialog: &Dialog) -> El {
             fields.push(old_passwords(session, *id));
             (
                 format!("Senhas antigas de {}", name(id)),
-                "Para quando o site não aceitar a nova. Elas ficam cifradas no cofre.".into(),
+                String::new(),
                 "Apagar todas",
             )
         }
@@ -145,8 +145,12 @@ pub fn view(state: &State, session: &Session, dialog: &Dialog) -> El {
                 if state.busy { "Excluindo" } else { "Excluir cofre" },
             )
         }
+        Dialog::Info => {
+            let (title, body) = info::about(state).unwrap_or_default();
+            (title.into(), body, "")
+        }
         Dialog::Discard(_) => {
-            ("Descartar as alterações?".into(), "O registro aberto ainda não foi salvo.".into(), "Descartar")
+            ("Descartar as alterações?".into(), String::new(), "Descartar")
         }
     };
 
@@ -170,7 +174,8 @@ pub fn view(state: &State, session: &Session, dialog: &Dialog) -> El {
         })
         .child(text(title).font(TITLE).color(ink).wrap());
     if !body.is_empty() {
-        panel = panel.child(text(body).font(BODY).color(theme::text_on_secret_muted()).wrap());
+        let line = |line: &str| text(line.to_string()).font(BODY).color(theme::text_on_secret_muted()).wrap();
+        panel = panel.child(col().gap(8.0).children(body.lines().map(line)));
     }
     for field in fields {
         panel = panel.child(field);
@@ -188,7 +193,7 @@ pub fn view(state: &State, session: &Session, dialog: &Dialog) -> El {
                 .fill(theme::pin_misaligned()),
         );
     }
-    let cancel = button(Tone::QuietOnSecret, "dialog-cancel", None, if matches!(dialog, Dialog::History(_)) { "Fechar" } else { "Cancelar" });
+    let cancel = button(Tone::QuietOnSecret, "dialog-cancel", None, if matches!(dialog, Dialog::History(_) | Dialog::Info) { "Fechar" } else { "Cancelar" });
     let cancel = if state.busy {
         disabled(cancel)
     } else {

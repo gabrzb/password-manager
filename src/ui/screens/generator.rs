@@ -3,7 +3,7 @@ use rune::{Cursor, Drag, El, Phase, ScrollSpec, Tx, col, el, row, text};
 
 use crate::core::generator::{MAX_LENGTH, MAX_WORDS, MIN_LENGTH, MIN_WORDS, Options};
 use crate::core::model::Kind;
-use crate::ui::components::{Dial, Scale, Side, Tone, button, icon_button, segmented, stepper, switch};
+use crate::ui::components::{Dial, Scale, Side, Tone, button, icon_button, info_button, segmented, stepper, switch};
 use crate::ui::state::{Session, State};
 use crate::ui::theme::{self, BODY, DISPLAY, TITLE};
 use crate::ui::{format, icons, layout};
@@ -66,7 +66,7 @@ pub fn view(session: &Session) -> El {
         .child(drawing)
         .child(el().absolute(0.0, dial.ground()).size(width, height).fill(theme::surface_identity()))
         .children(grips)
-        .child(col().w_full().h(dial.knob_top()).px(margin).pt(16.0).child(row().child(mode)))
+        .child(col().w_full().h(dial.knob_top()).px(margin).pt(16.0).child(row().w_full().justify_between().child(mode).child(info_button())))
         .child(
             col()
                 .w_full()
@@ -210,12 +210,9 @@ fn previous(session: &Session) -> El {
     const GAP: f32 = 32.0;
     let compact = layout::compact();
     let line = || el().h(1.0).w_full().fill(theme::border_on_identity()).a11y_hidden();
-    let note = if session.previous.is_empty() {
-        "As senhas que você descartar aqui ficam à mão até o cofre ser bloqueado."
-    } else {
-        "As anteriores somem quando o cofre é bloqueado."
-    };
-    let note = text(note).font(BODY).color(theme::text_on_identity_muted()).wrap();
+    if session.previous.is_empty() {
+        return el();
+    }
     let zone = jiff::tz::TimeZone::system();
     let columns = ((layout::page_width() - layout::margin() * 2.0 + GAP) / (264.0 + GAP)).round().max(1.0);
     let wide = (layout::page_width() - layout::margin() * 2.0 + GAP) / columns - GAP;
@@ -243,10 +240,10 @@ fn previous(session: &Session) -> El {
         }
     });
     if compact {
-        return col().key("previous").w_full().child(line()).child(note.mt(16.0).mb(4.0)).children(made);
+        return col().key("previous").w_full().child(line()).child(el().h(8.0)).children(made);
     }
     // Rows past the last one that fits are a scroll away.
     let rows = if layout::size().1 >= 1000.0 { 2.0 } else { 1.0 };
     let list = row().key("previous").w_full().h(rows * 56.0 - 8.0).gap(GAP).flex_wrap().scroll(ScrollSpec::default());
-    col().w_full().child(note.mb(12.0)).child(line()).child(list.mt(13.0).children(made))
+    col().w_full().child(line()).child(list.mt(13.0).children(made))
 }

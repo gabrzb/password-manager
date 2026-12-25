@@ -3,20 +3,20 @@ use rune::{El, ScrollSpec, col, el, icon, row, text};
 
 use super::entries::{glyph, pin_color};
 use super::{backdrop, empty, plain_area, title_bar};
-use crate::core::model::{Entry, Id, TRASH_DAYS};
-use crate::ui::components::{Tone, button, icon_button, name_side, split};
+use crate::core::model::{Entry, Id};
+use crate::ui::components::{Tone, button, icon_button, info_button, name_side, split};
 use crate::ui::dialog::Dialog;
 use crate::ui::state::{Session, State};
 use crate::ui::theme::{self, BODY, TITLE};
-use crate::ui::{format, icons, layout};
+use crate::ui::{format, icons, info, layout};
 
-pub fn view(session: &Session) -> El {
+pub fn view(state: &State, session: &Session) -> El {
     let trash = session.trash();
     let title = text("Lixeira").font(TITLE).color(theme::text_on_identity());
+    let info = info::beside_actions(state).then(info_button);
     if trash.is_empty() {
-        let hint = format!("O que você excluir fica aqui por {TRASH_DAYS} dias.");
-        let nothing = empty(&icons::TRASH, theme::pin_setting(), "Lixeira vazia", &hint, []);
-        return col().h_full().child(title_bar(title, Vec::new())).child(plain_area(nothing));
+        let nothing = empty(&icons::TRASH, theme::pin_setting(), "Lixeira vazia", []);
+        return col().h_full().child(title_bar(title, info.into_iter().collect())).child(plain_area(nothing));
     }
     let clear = button(Tone::QuietOnSecret, "empty-trash", Some(&icons::TRASH), "Esvaziar lixeira")
         .on_press(|s: &mut State| s.ask(Dialog::EmptyTrash));
@@ -25,7 +25,7 @@ pub fn view(session: &Session) -> El {
     for (id, entry) in trash {
         list = list.child(deleted_row(id, entry, entry.days_left(now).unwrap_or(0)));
     }
-    col().h_full().child(title_bar(title, vec![clear])).child(backdrop(list))
+    col().h_full().child(title_bar(title, info.into_iter().chain([clear]).collect())).child(backdrop(list))
 }
 
 fn deleted_row(id: Id, entry: &Entry, days: i64) -> El {

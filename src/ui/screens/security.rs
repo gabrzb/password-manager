@@ -4,7 +4,7 @@ use rune::{El, ScrollSpec, Tx, col, el, icon, row, text};
 
 use super::{backdrop, bar, empty, entries, phone_search, plain_area};
 use crate::core::model::{Content, Entry, Id, Item, Kind};
-use crate::ui::components::{Side, Tone, bracket, button, key_on_ring, search_field};
+use crate::ui::components::{Side, Tone, bracket, button, info_button, key_on_ring, search_field};
 use crate::ui::state::{Session, State};
 use crate::ui::theme::{self, BODY};
 use crate::ui::{format, icons, layout};
@@ -25,13 +25,11 @@ pub fn view(state: &State, session: &Session) -> El {
         .map(|(id, entry)| (*id, entry))
         .collect();
     let content = if found.is_empty() {
-        let hint = if state.search.text.is_empty() {
-            "Nenhuma senha com aviso. A conta é feita aqui, sem mandar nada para fora."
+        plain_area(if state.search.text.is_empty() {
+            empty(&icons::SHIELD, theme::pin_note(), "Tudo na linha", [])
         } else {
-            "Nenhum aviso combina com a busca."
-        };
-        let nothing = empty(&icons::SHIELD, theme::pin_note(), "Tudo na linha", hint, []);
-        plain_area(nothing)
+            empty(&icons::MAGNIFYING_GLASS, theme::pin_setting(), "Nada achado", [])
+        })
     } else if layout::compact() {
         let list = col().key("list").w_full().grow(1.0).min_h(0.0).fill(theme::surface_identity());
         let current = found.iter().find(|(id, _)| session.open == Some(*id)).unwrap_or(&found[0]);
@@ -56,7 +54,7 @@ pub fn view(state: &State, session: &Session) -> El {
         let list = col().key("list").w_full().h_full().scroll(ScrollSpec::default());
         backdrop(list.child(warnings(state, session, &by_password(&found))))
     };
-    col().h_full().child(if layout::compact() { phone_search(search) } else { bar(search, []) }).child(content)
+    col().h_full().child(if layout::compact() { phone_search(search) } else { bar(search, [info_button()]) }).child(content)
 }
 
 type Warned<'a> = (Id, &'a Entry);

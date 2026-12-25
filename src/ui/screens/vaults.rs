@@ -58,29 +58,15 @@ pub fn view(state: &State) -> El {
         .child(logo())
         .child(el().grow(1.0).min_h(16.0))
         .child(
-            text(title).font(if compact { HEADLINE } else { DISPLAY }).color(theme::text_on_identity()).mb(if first {
-                12.0
-            } else {
-                32.0
-            }),
+            text(title).font(if compact { HEADLINE } else { DISPLAY }).color(theme::text_on_identity()).mb(if first { 0.0 } else { 32.0 }),
         )
-        .child(if first {
-            text(format!(
-                "O cofre é um arquivo cifrado que fica só neste {}. A senha dele não tem recuperação.",
-                if state.app_folder.is_some() { "aparelho" } else { "computador" }
-            ))
-            .font(BODY)
-            .color(theme::text_on_identity_muted())
-            .wrap()
-            .max_w(380.0)
-            .mr(16.0)
-        } else {
+        .children((!first).then(|| {
             if compact {
                 list.shrink().min_h(0.0).scroll(ScrollSpec::default())
             } else {
                 list.max_h(400.0).scroll(ScrollSpec::default())
             }
-        })
+        }))
         .child(
             row()
                 .gap(12.0)

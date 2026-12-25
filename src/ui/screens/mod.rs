@@ -74,7 +74,7 @@ fn plain_area(content: El) -> El {
     if layout::compact() { el().key("list-area").grow(1.0).min_h(0.0).child(content) } else { backdrop(content) }
 }
 
-fn empty(glyph: &'static Icon, color: Color, title: &str, hint: &str, buttons: impl IntoIterator<Item = El>) -> El {
+fn empty(glyph: &'static Icon, color: Color, title: &str, buttons: impl IntoIterator<Item = El>) -> El {
     let ink = theme::text_on_pin();
     let pin = row()
         .h(96.0)
@@ -86,15 +86,14 @@ fn empty(glyph: &'static Icon, color: Color, title: &str, hint: &str, buttons: i
         .fill(color)
         .child(icon(glyph, 28.0).color(ink))
         .child(text(title).font(HEADLINE).color(ink));
-    let hint = text(hint).font(BODY).color(theme::text_on_identity_muted()).wrap().ml(28.0).mr(24.0);
     if layout::compact() {
-        let left = name_side().pl(16.0).pt(24.0).pb(24.0).gap(20.0).child(pin).child(hint);
+        let left = name_side().pl(16.0).pt(24.0).pb(24.0).child(pin);
         let mut right = col().pt(24.0).pb(24.0).gap(24.0);
         right = right.child(el().w(240.0).h(96.0).corners([0.0, 48.0, 48.0, 0.0]).fill(theme::pin_track()));
         return section(left, right.child(actions(buttons))).key("empty");
     }
     let slot = el().w(320.0).h(96.0).corners([0.0, 48.0, 48.0, 0.0]).fill(theme::pin_track());
-    let left = col().h(EMPTY_HEIGHT).pl(24.0).gap(20.0).child(pin).child(hint);
+    let left = col().h(EMPTY_HEIGHT).pl(24.0).child(pin);
     let right = col().h(EMPTY_HEIGHT).gap(20.0).child(slot).child(actions(buttons));
     split(name_side().h_full().justify_center().child(left), col().h_full().justify_center().child(right))
         .key("empty")
