@@ -110,7 +110,8 @@ jobs:
       - name: Package
         run: |
           cargo build --release --locked
-          rune bundle --bin-path target/release/keepo --out-dir "$RUNNER_TEMP/bundle" --format dmg --sign-identity -
+          rune bundle --bin-path target/release/keepo --out-dir "$RUNNER_TEMP/bundle" --format dmg --sign-identity - \
+            --category public.app-category.utilities
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
           mkdir dist
           mv "$RUNNER_TEMP"/bundle/*.dmg "dist/Keepo-$version-macos-arm64.dmg"
