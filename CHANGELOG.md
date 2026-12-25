@@ -18,3 +18,4 @@ All notable changes to Keepo are listed here. The format follows Keep a Changelo
 - Preferences for theme, text size, reduced motion, list order, the page to open first and starting at log in.
 - A vault protected with Argon2id and XChaCha20-Poly1305, with an optional key file and a manifest that detects altered, removed or added entries.
 - Automatic locking, clipboard clearing and a wait after repeated wrong passwords.
+- Released under the Apache License 2.0.

@@ -153,4 +153,4 @@ The scenes are in [`src/ui/demo.rs`](src/ui/demo.rs). Do not enable `inspect` in
 
 ## License
 
-Keepo's code is released under the [MIT license](LICENSE). The icons, font and word list keep the licenses listed under [Credits](#credits).
+Copyright 2026 gabrzb. Keepo's code is released under the [Apache License 2.0](LICENSE). The icons, font and word list keep the licenses listed under [Credits](#credits).
