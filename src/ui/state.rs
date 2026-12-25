@@ -106,6 +106,8 @@ pub struct Session {
     pub generated: Zeroizing<String>,
     pub previous: Vec<(Zeroizing<String>, Timestamp)>,
     pub backups: Option<Vec<Backup>>,
+    /// The copy whose buttons show, or the newest one.
+    pub backup_open: Option<Timestamp>,
     pub backing_up: bool,
     pub backup_run: usize,
     pub backup_shown: usize,
@@ -395,6 +397,7 @@ impl Session {
             generated: Zeroizing::default(),
             previous: Vec::new(),
             backups: None,
+            backup_open: None,
             backing_up: false,
             backup_run: 0,
             backup_shown: BACKUP_CELLS,
