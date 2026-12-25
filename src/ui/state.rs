@@ -27,7 +27,6 @@ use crate::core::vault::{Error, Vault};
 /// Longest clipboard life when the user chose "never": Rune always needs a limit.
 const NEVER: Duration = Duration::from_secs(60 * 60 * 24 * 365);
 const KEPT_PASSWORDS: usize = 8;
-const SPIN: f32 = 2.2;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Screen {
@@ -112,7 +111,7 @@ pub struct Session {
     pub backup_shown: usize,
     pub backup_cells: Arc<AtomicUsize>,
     pub trimming: bool,
-    /// Where the generator dial is turned to, in radians.
+    /// How far the hand holding the generator dial is from the length it set, in radians.
     pub dial: f32,
     pub changed: bool,
     pub has_key_file: bool,
@@ -345,15 +344,16 @@ impl State {
         }
     }
 
-    pub fn trim(&mut self, length: usize) {
+    /// Changes the length while the dial is held, which counts as one password.
+    pub fn trim(&mut self, by: i32) {
         let Some(session) = &mut self.session else {
             return;
         };
-        let length = length.clamp(generator::MIN_LENGTH, generator::MAX_LENGTH);
-        if length == session.options.length {
+        let before = session.options;
+        session.options.step(by);
+        if session.options == before {
             return;
         }
-        session.options.length = length;
         if std::mem::replace(&mut session.trimming, true) {
             session.generated.clear();
         }
@@ -365,12 +365,7 @@ impl State {
             return;
         };
         match generator::generate(&session.options) {
-            Ok(password) => {
-                session.keep_generated(password);
-                if !session.trimming {
-                    session.dial = if session.dial > 0.0 { -SPIN } else { SPIN };
-                }
-            }
+            Ok(password) => session.keep_generated(password),
             Err(e) => self.fail(e.to_string()),
         }
     }

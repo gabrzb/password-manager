@@ -751,40 +751,54 @@ fn the_backup_pin_fills_up() {
 
 #[test]
 fn turning_the_dial_changes_the_length_and_keeps_one_password() {
-    for text_size in [14, 20] {
+    use crate::core::generator::{MAX_LENGTH, MAX_WORDS, MIN_LENGTH};
+    for (text_size, by_words) in [(14, false), (20, false), (14, true)] {
         let mut app = App::open(Vec::new());
         app.rt.update(move |s, tx| {
             s.settings.text_size = text_size;
+            s.session.as_mut().unwrap().options.by_words = by_words;
             s.go(Screen::Page(Page::Generator), tx);
+            s.generate();
         });
         app.frame();
-        let length = |app: &App| app.state().session.as_ref().unwrap().options.length;
-        let previous = app.state().session.as_ref().unwrap().previous.len();
-        let before = length(&app);
-        let (x, y) = app.rt.find("dial").unwrap();
-        let mut turn = |degrees: std::ops::RangeInclusive<i32>, back: bool| {
+        let size = |app: &App| {
+            let options = app.state().session.as_ref().unwrap().options;
+            if by_words { options.words } else { options.length }
+        };
+        let dial = super::components::Dial::on_page();
+        let left = app.rt.presented("machine").unwrap().0[0];
+        // Drags the scale by its rim, in degrees, and tells how many passwords that kept.
+        let mut turn = |from: i32, to: i32| {
             let at = |degree: i32| {
-                let angle = (if back { -degree } else { degree } as f32).to_radians();
-                (x + 80.0 * angle.cos(), y + 80.0 * angle.sin())
+                let [x, y] = dial.on_scale((degree as f32).to_radians());
+                (left + x, y)
             };
-            let (start, end) = (at(*degrees.start()), at(*degrees.end()));
-            app.rt.pointer_down(start.0, start.1);
-            for degree in degrees.step_by(8) {
-                let (x, y) = at(degree);
+            let kept = |app: &App| app.state().session.as_ref().unwrap().previous.len();
+            let before = kept(&app);
+            app.rt.pointer_down(at(from).0, at(from).1);
+            for k in 1..=20 {
+                let (x, y) = at(from + (to - from) * k / 20);
                 app.rt.pointer_move(x, y);
                 app.frame();
             }
-            app.rt.pointer_up(end.0, end.1);
+            app.rt.pointer_up(at(to).0, at(to).1);
             app.frame();
             let session = app.state().session.as_ref().unwrap();
-            assert_eq!(session.generated.chars().count(), session.options.length);
-            assert!(!session.trimming);
-            (session.options.length, session.previous.len())
+            assert!(!session.trimming && session.dial == 0.0);
+            (size(&app), kept(&app) - before)
         };
-        assert_eq!(turn(0..=48, true), (before - 3, previous + 1));
-        assert_eq!(turn(0..=48, false).0, before);
-        assert_eq!(turn(0..=720, true).0, crate::core::generator::MIN_LENGTH);
-        assert_eq!(turn(0..=48, false).0, crate::core::generator::MIN_LENGTH + 3, "no slack after the stop");
+        if by_words {
+            assert_eq!(turn(20, -20).0, MAX_WORDS);
+            continue;
+        }
+        assert_eq!(turn(10, -10), (28, 1), "the scale follows the hand to the left");
+        assert_eq!(turn(-10, 10), (18, 1));
+        assert_eq!(turn(-20, 20).0, MIN_LENGTH);
+        assert_eq!(turn(0, -6).0, MIN_LENGTH + 3, "no slack after the stop");
+        for _ in 0..3 {
+            turn(20, -20);
+        }
+        assert_eq!(turn(20, -20).0, MAX_LENGTH);
     }
 }
 
