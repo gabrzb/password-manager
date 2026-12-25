@@ -41,6 +41,9 @@ static FONTS: &[&[u8]] = &[include_bytes!("../../assets/fonts/AtkinsonHyperlegib
 
 pub fn run() {
     rune::set_app_id("app.keepo.Keepo");
+    if let Err(e) = rune::set_app_icon(include_bytes!("../../assets/logo/icon.png")) {
+        eprintln!("Não foi possível definir o ícone da janela: {e}");
+    }
     App::new(spec())
         .on_key_capture(|state, key, tx| {
             state.touch();
