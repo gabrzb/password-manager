@@ -379,7 +379,7 @@ fn folder(session: &Session, id: Option<Id>, name: &str, count: usize, warned: u
         .on_press(toggle)
         .child(text(name).font(TITLE).color(theme::text_on_identity()).truncate().a11y_hidden())
         .child(text(count.to_string()).font(BODY).color(muted).a11y_hidden())
-        .children(warning.map(|warning| text(warning).font(BODY).color(theme::pin_misaligned()).a11y_hidden()))
+        .children(warning.map(|warning| text(warning).font(BODY).color(theme::mark_misaligned()).a11y_hidden()))
         .child(el().grow(1.0))
         .child(text(if closed { "Abrir" } else { "Fechar" }).font(BODY).color(muted).a11y_hidden());
     let mut name_row = row()
