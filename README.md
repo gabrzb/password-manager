@@ -201,6 +201,8 @@ Commit `android/signing-cert.sha256` before the first tag. Keep a copy of the ke
 - Font: Atkinson Hyperlegible Next, [SIL Open Font License 1.1](assets/fonts/OFL.txt)
 - Portuguese words: BIP 39 list, [MIT license](assets/words/LICENSE)
 
+Each release also has a `THIRD-PARTY-LICENSES.txt` with the licenses of the code and assets compiled into the packages, written by [`packaging/licenses.sh`](packaging/licenses.sh).
+
 ## License
 
 Copyright 2026 gabrzb. Keepo's code is released under the [Apache License 2.0](LICENSE). The icons, font and word list keep the licenses listed under [Credits](#credits).

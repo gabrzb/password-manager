@@ -244,9 +244,28 @@ jobs:
           emulator-options: -no-window -gpu swangle -no-snapshot -noaudio -no-boot-anim
           script: packaging/smoke-android.sh "$RUNNER_TEMP"/apk/*.apk
 
+  # Apart from the publish job so that a rehearsal runs it too, and without write permission.
+  licenses:
+    name: Licenses
+    needs: tests
+    if: ${{ !cancelled() && needs.tests.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal
+      - run: |
+          mkdir licenses
+          packaging/licenses.sh >licenses/THIRD-PARTY-LICENSES.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: licenses
+          path: licenses/
+          if-no-files-found: error
+
   publish:
     name: Draft release
-    needs: [linux, macos, windows, android, android-smoke]
+    needs: [linux, macos, windows, android, android-smoke, licenses]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -265,11 +284,16 @@ jobs:
           pattern: package-*
           merge-multiple: true
           path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: licenses
+          path: licenses
       - name: Check the packages
         run: |
           cd dist
           printf "Keepo-${TAG#v}-%s\n" android-arm64.apk linux-amd64.deb linux-x86_64.AppImage macos-arm64.dmg setup.exe >"$RUNNER_TEMP/expected"
           diff "$RUNNER_TEMP/expected" <(LC_ALL=C ls -A) || { echo "::error::these are not the 5 expected packages"; exit 1; }
+          mv ../licenses/THIRD-PARTY-LICENSES.txt .
           sha256sum -- * >"$RUNNER_TEMP/SHA256SUMS"
           mv "$RUNNER_TEMP/SHA256SUMS" .
       - name: Draft the release
