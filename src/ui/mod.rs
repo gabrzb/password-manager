@@ -47,6 +47,8 @@ pub fn run() {
         eprintln!("Não foi possível definir o ícone da janela: {e}");
     }
     App::new(spec())
+        // Keeps secrets out of the recent apps and of screenshots.
+        .exclude_from_capture(cfg!(target_os = "android"))
         .on_key_capture(|state, key, tx| {
             state.touch();
             // Android sends its Back gesture as Escape, which a focused field would keep to itself.
