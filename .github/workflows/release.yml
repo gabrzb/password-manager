@@ -179,7 +179,9 @@ jobs:
           rune android build --manifest-path android/Cargo.toml --release --abi arm64-v8a --out-dir "$RUNNER_TEMP/apk"
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
           mkdir dist
-          mv "$RUNNER_TEMP"/apk/*.apk "dist/Keepo-$version-android-arm64.apk"
+          # Outside tags it keeps the debug key, and the name says so: the real one cannot update over it.
+          [ "$GITHUB_EVENT_NAME" = push ] || version_suffix=-debug
+          mv "$RUNNER_TEMP"/apk/*.apk "dist/Keepo-$version-android-arm64${version_suffix:-}.apk"
       # Apart from the build, so that no dependency's build script runs with the secrets.
       - name: Sign
         if: github.event_name == 'push'
