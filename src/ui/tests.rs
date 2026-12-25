@@ -854,7 +854,9 @@ fn an_old_password_warns_until_it_changes_or_the_warning_is_off() {
     let mut app = App::open(items);
     let warned = |app: &App| app.state().session.as_ref().unwrap().problems.contains_key(&[3; 16]);
     assert!(warned(&app));
-    app.click("page-Segurança");
+    app.click("page-Preferências");
+    assert!(app.rt.find("warn-old").is_none());
+    app.click("preferences-tab-Segurança");
     app.click("warn-old");
     assert!(!warned(&app));
     assert!(!Settings::load(&app.dir.0.join("settings.json")).warn_old_passwords);
@@ -1227,6 +1229,14 @@ fn on_a_phone_every_control_fits_and_back_leads_home() {
             }
         }
 
+        app.rt.update(|s, _| s.security_settings = true);
+        app.frame();
+        for shown in app.rt.elements() {
+            if matches!(shown.role, "button" | "radio" | "switch") {
+                let [x, _, w, _] = shown.rect;
+                assert!(x >= 0.0 && x + w <= width, "security settings {width}: {}", shown.path);
+            }
+        }
         app.click("menu");
         app.click("page-Senhas");
         assert!(!app.state().menu);

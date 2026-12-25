@@ -64,15 +64,6 @@ impl State {
         layout::compact() && listed && self.session.as_ref().is_some_and(|session| session.open.is_some())
     }
 
-    /// The page shows a list that a new entry can join.
-    pub fn creates(&self) -> bool {
-        let choosing = self.session.as_ref().is_some_and(|session| session.selected.is_some());
-        matches!(self.screen, Screen::Page(Page::Home | Page::All | Page::Kind(_)))
-            && !self.editor.active
-            && !choosing
-            && !self.opened_alone()
-    }
-
     /// One step out of where the user is. False when there is nowhere left to go.
     pub fn back(&mut self, tx: &mut Tx) -> bool {
         let alone = self.opened_alone();
