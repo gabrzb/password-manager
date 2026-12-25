@@ -54,6 +54,8 @@ features = [
     "virtual-list",
     "wayland-csd-title",
     "wgsl-compiler",
+    # Without it, the app only opens under Wayland.
+    "x11",
 ]
 
 [lints.rust]
