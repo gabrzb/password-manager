@@ -4,8 +4,8 @@ use std::cell::Cell;
 pub const DESKTOP: (f32, f32) = (1100.0, 660.0);
 /// Narrowest phone the stacked pages are drawn for.
 const PHONE_WIDTH: f32 = 360.0;
-/// Height that a floating button takes at the bottom of a page.
-pub const FLOATING_ROOM: f32 = 88.0;
+/// Height of the bar with the actions of a page, at the bottom of a phone.
+pub const BOTTOM_BAR: f32 = 92.0;
 const SIDEBAR: f32 = 240.0;
 const NAME_SIDE: f32 = 400.0;
 /// Height of the bar with the name of the page, on a phone.

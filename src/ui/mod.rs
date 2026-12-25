@@ -222,18 +222,13 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
                 }),
         );
     }
-    let floating = layout::compact() && state.creates();
-    if floating && state.screen != Screen::Page(Page::Home) {
-        let kind = if let Screen::Page(Page::Kind(kind)) = state.screen { Some(kind) } else { None };
-        stage = stage.child(entries::new_button(kind));
-    }
     if let (true, Some(session), Screen::Page(page)) = (state.menu, &state.session, state.screen) {
         stage = stage.child(menu(state, session, page));
     }
     if let (Some(dialog), Some(session)) = (&state.dialog, &state.session) {
         stage = stage.child(dialogs::view(state, session, dialog));
     } else if let Some(notice) = &state.notice {
-        stage = stage.child(notice_bar(notice, floating));
+        stage = stage.child(notice_bar(notice, layout::compact() && state.creates()));
     }
     root = root.child(stage);
     root
@@ -298,7 +293,7 @@ fn dissolve_in(leave: f32, key: &str, content: El) -> El {
         .child(content)
 }
 
-fn notice_bar(notice: &state::Notice, above_button: bool) -> El {
+fn notice_bar(notice: &state::Notice, above_bar: bool) -> El {
     let (fill, ink) = if notice.error {
         (theme::pin_misaligned(), theme::text_on_pin())
     } else {
@@ -308,7 +303,7 @@ fn notice_bar(notice: &state::Notice, above_button: bool) -> El {
         .key("notice-layer")
         .pin_frac(Some(0.0), None, Some(0.0), Some(0.0))
         .px(layout::margin())
-        .pb(if above_button { layout::FLOATING_ROOM } else { 24.0 })
+        .pb(if above_bar { layout::BOTTOM_BAR + 12.0 } else { 24.0 })
         .justify_center()
         .child(
             row()

@@ -60,6 +60,17 @@ fn day(day: Date, today: Date) -> String {
     if day.year() == today.year() { name } else { format!("{name} de {}", day.year()) }
 }
 
+/// A warning that fits on a pin.
+pub fn brief(problem: Problem) -> &'static str {
+    match problem {
+        Problem::Common => "Muito comum",
+        Problem::Short(_) => "Curta",
+        Problem::Repeated => "Repetida",
+        Problem::Weak => "Fraca",
+        Problem::Old => "Antiga",
+    }
+}
+
 pub fn problem(problem: Problem) -> String {
     match problem {
         Problem::Common => "Muito comum".into(),
