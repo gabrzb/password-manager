@@ -441,8 +441,10 @@ fn item_context(id: &Id) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::model::Kind;
+    use crate::core::keyfile;
+    use crate::core::model::{Content, Entry, Kind, OldPassword};
     use crate::core::testing::{LIGHT, OTHER, PASSWORD, TempDir, login, new_id};
+    use zeroize::Zeroizing;
 
     fn sorted(vault: &Vault) -> Vec<(Id, Item)> {
         let mut items = vault.items().unwrap();
@@ -749,6 +751,75 @@ mod tests {
         drop(vault);
         assert!(sorted(&Vault::open(&path, OTHER).unwrap()) == items);
         assert!(Vault::open_with(&path, OTHER, Some(file)).unwrap().key_file().is_none());
+    }
+
+    /// What the fixtures hold, in id order.
+    fn written_by_0_1_0() -> Vec<(Id, Item)> {
+        let text = |s: &str| Zeroizing::new(s.to_owned());
+        let entry = |name: &str, content| Entry {
+            name: name.into(),
+            folder: None,
+            created: 1_790_000_000,
+            updated: 1_790_000_100,
+            content,
+            ignored: false,
+            history: Vec::new(),
+            deleted: None,
+            password_set: None,
+        };
+        let bank = Content::Password {
+            username: "ana@correio.example".into(),
+            site: "banco.example".into(),
+            password: text("senha-nova-do-banco-42"),
+            notes: text("Agência 0001, conta inventada"),
+            totp: text("JBSWY3DPEHPK3PXP"),
+        };
+        let note = Content::Note { text: text("A chave reserva está no vaso") };
+        let wifi = Content::Wifi { security: "WPA2".into(), password: text("rede-de-casa-7"), notes: text("Roteador da sala") };
+        let gone = Content::Password {
+            username: "ana".into(),
+            site: "loja.example".into(),
+            password: text("senha-da-loja-9"),
+            notes: text(""),
+            totp: text(""),
+        };
+        vec![
+            ([1; 16], Item::Folder { name: "Casa".into(), kind: Kind::Password }),
+            ([2; 16], Item::Entry(Entry {
+                folder: Some([1; 16]),
+                history: vec![OldPassword { password: text("senha-velha-do-banco-41"), until: 1_790_000_100 }],
+                password_set: Some(1_790_000_100),
+                ..entry("Banco", bank)
+            })),
+            ([3; 16], Item::Entry(entry("Chaves", note))),
+            ([4; 16], Item::Entry(entry("Rede", wifi))),
+            ([5; 16], Item::Entry(Entry { deleted: Some(1_790_000_200), ..entry("Loja", gone) })),
+        ]
+    }
+
+    // Never regenerate the fixtures: they are what 0.1.0 wrote, and every later release must open them.
+    #[test]
+    fn a_vault_written_by_0_1_0_still_opens() {
+        let plain: &[u8] = include_bytes!("fixtures/v0.1.0.keepo");
+        let with_key_file: &[u8] = include_bytes!("fixtures/v0.1.0-key-file.keepo");
+        let key_file: &[u8] = include_bytes!("fixtures/v0.1.0.key");
+        for (fixture, key_file) in [(plain, None), (with_key_file, Some(key_file))] {
+            let dir = TempDir::new();
+            fs::write(dir.vault(), fixture).unwrap();
+            let key = key_file.map(|bytes| {
+                let path = dir.0.join("v0.1.0.key");
+                fs::write(&path, bytes).unwrap();
+                keyfile::read(&path).unwrap()
+            });
+            let mut vault = Vault::open_with(&dir.vault(), PASSWORD, key.clone()).unwrap();
+            assert!(sorted(&vault) == written_by_0_1_0());
+
+            vault.apply(&[([6; 16], login("A", "one"))], &[]).unwrap();
+            drop(vault);
+            let mut expected = written_by_0_1_0();
+            expected.push(([6; 16], login("A", "one")));
+            assert!(sorted(&Vault::open_with(&dir.vault(), PASSWORD, key).unwrap()) == expected);
+        }
     }
 
     #[cfg(target_os = "linux")]
