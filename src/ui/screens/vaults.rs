@@ -84,13 +84,13 @@ pub fn view(state: &State) -> El {
             .w_full()
             .h_full()
             .fill(theme::surface_secret())
-            .children((!layout::short()).then(|| padlock(width, above, first)))
+            .children((!layout::short()).then(|| padlock(width, above)))
             .child(left);
     }
     el().w_full()
         .h_full()
         .clip_soft(0.0)
         .fill(theme::surface_secret())
-        .child(padlock(width - VAULT_SIDE, height, first).absolute(VAULT_SIDE, 0.0))
+        .child(padlock(width - VAULT_SIDE, height).absolute(VAULT_SIDE, 0.0))
         .child(left)
 }
