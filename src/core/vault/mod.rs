@@ -806,6 +806,7 @@ mod tests {
         for (fixture, key_file) in [(plain, None), (with_key_file, Some(key_file))] {
             let dir = TempDir::new();
             fs::write(dir.vault(), fixture).unwrap();
+            assert_eq!(Vault::needs_key_file(&dir.vault()).unwrap(), key_file.is_some());
             let key = key_file.map(|bytes| {
                 let path = dir.0.join("v0.1.0.key");
                 fs::write(&path, bytes).unwrap();

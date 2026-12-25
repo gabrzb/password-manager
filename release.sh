@@ -6,6 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 manifest=android/AndroidManifest.xml
+cert=android/signing-cert.sha256
 files="Cargo.toml android/Cargo.toml Cargo.lock $manifest CHANGELOG.md"
 # Minor and patch stop at 99 so that versionCode always grows with the version.
 semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)$'
@@ -51,6 +52,8 @@ release() {
     [[ $version =~ $semver ]] || die "expected X.Y.Z, with minor and patch up to 99, got '$version'"
     [ "$(git symbolic-ref -q --short HEAD)" = main ] || die "not on branch main"
     [ -z "$(git status --porcelain --untracked-files=no)" ] || die "there are uncommitted changes"
+    git ls-files --error-unmatch "$cert" >/dev/null 2>&1 || die "$cert is not committed (see README, Releasing)"
+    [[ $(cat "$cert") =~ ^[0-9a-f]{64}$ ]] || die "$cert is not one line of 64 lowercase hex digits"
     current=$(cargo_version Cargo.toml)
     [ "$(code "$version")" -ge "$(code "$current")" ] || die "$version is lower than $current"
     last=$(git tag -l 'v*' | sed 's/^v//' | { grep -E "$semver" || true; } |

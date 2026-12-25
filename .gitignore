@@ -3,7 +3,6 @@
 
 # Plans are never versioned
 /docs/plans/
-/docs/superpowers/
 /plans/
 PLAN*.md
 plano*.md

@@ -11,6 +11,8 @@ git clone -q "$src" "$tmp/repo"
 cp release.sh "$tmp/repo/"
 cp CHANGELOG.md "$tmp/changelog"
 cd "$tmp/repo"
+# No remote, so that nothing here can ever push to the real repository.
+git remote remove origin
 
 # CI checks out in detached HEAD and has no identity.
 git checkout -qB main
@@ -34,6 +36,8 @@ set_line 'versionCode="[^"]*"' 'versionCode="1"' android/AndroidManifest.xml
 awk '/^## \[/ { skip = !/^## \[Unreleased\]/ } !skip { print }
     /^## \[Unreleased\]/ { print "\n- First release entry." }' "$tmp/changelog" >CHANGELOG.md
 cargo update --workspace --offline -q
+cert=android/signing-cert.sha256
+rm -f "$cert"
 git add -A
 git commit -qm 'test: start'
 
@@ -62,6 +66,20 @@ add_entry() {
     cat "$tmp/edit" >CHANGELOG.md
     git commit -qam 'test: entry'
 }
+
+# A made-up fingerprint: release.sh only checks its format.
+fingerprint=$(printf '%064d' 0)
+refuses 'a missing signing certificate' 0.1.0
+echo "$fingerprint" >"$cert"
+refuses 'an untracked signing certificate' 0.1.0
+for bad in "${fingerprint:1}" "${fingerprint:1}A" "$fingerprint"$'\n'"$fingerprint"; do
+    echo "$bad" >"$cert"
+    git add "$cert"
+    git commit -qm 'test: malformed certificate'
+    refuses 'a malformed signing certificate' 0.1.0
+done
+echo "$fingerprint" >"$cert"
+git commit -qam 'test: certificate'
 
 refuses 'a version below the current one' 0.0.9
 
@@ -94,9 +112,19 @@ git checkout -q main
 touch untracked
 ./release.sh --check v0.2.0 >/dev/null || fail '--check v0.2.0'
 if ./release.sh --check v0.3.0 >/dev/null 2>&1; then fail '--check accepted v0.3.0'; fi
-set_line 'versionCode="200"' 'versionCode="199"' android/AndroidManifest.xml
-if ./release.sh --check v0.2.0 >/dev/null 2>&1; then fail '--check accepted a wrong versionCode'; fi
-git checkout -q android/AndroidManifest.xml
+breaks() {
+    local what=$1 script=$2 file=$3
+    sed "$script" "$file" >"$tmp/edit"
+    cat "$tmp/edit" >"$file"
+    if ./release.sh --check v0.2.0 >/dev/null 2>&1; then fail "--check accepted a wrong $what"; fi
+    git checkout -q "$file"
+}
+breaks 'android/Cargo.toml' 's/^version = .*/version = "0.1.9"/' android/Cargo.toml
+breaks 'keepo in Cargo.lock' '/^name = "keepo"$/{n;s/.*/version = "0.1.9"/;}' Cargo.lock
+breaks 'keepo-android in Cargo.lock' '/^name = "keepo-android"$/{n;s/.*/version = "0.1.9"/;}' Cargo.lock
+breaks 'versionName' 's/versionName="0.2.0"/versionName="0.1.9"/' android/AndroidManifest.xml
+breaks 'versionCode' 's/versionCode="200"/versionCode="199"/' android/AndroidManifest.xml
+breaks 'undated CHANGELOG section' 's/^\(## \[0\.2\.0\]\).*/\1/' CHANGELOG.md
 
 notes=$(./release.sh --notes 0.2.0)
 [ "$notes" = '- Second release entry.' ] || fail "--notes 0.2.0 printed: $notes"
