@@ -58,6 +58,13 @@ features = [
     "x11",
 ]
 
+[package.metadata.rune.bundle]
+name = "Keepo"
+id = "app.keepo.Keepo"
+icon = "assets/logo/icon.png"
+category = "Utility"
+copyright = "Keepo contributors"
+
 [lints.rust]
 unsafe_code = "forbid"
 

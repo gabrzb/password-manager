@@ -1,0 +1,122 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  # A rehearsal: everything except the release.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Version
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./release.sh --check "$TAG"
+        env:
+          TAG: ${{ github.ref_name }}
+
+  # A rehearsal skips the check, and by default a skipped job also skips every job after it.
+  tests:
+    name: Tests
+    needs: check
+    if: ${{ !failure() && !cancelled() }}
+    uses: ./.github/workflows/ci.yml
+
+  linux:
+    name: Linux
+    needs: tests
+    if: ${{ !cancelled() && needs.tests.result == 'success' }}
+    # Pinned: the packages need the glibc of this release or a newer one.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # The AppImages must not depend on FUSE in the runner.
+      APPIMAGE_EXTRACT_AND_RUN: 1
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - name: Install the rune command line
+        run: |
+          rev=$(sed -n 's/^rev = "\(.*\)"$/\1/p' Cargo.toml)
+          cargo install --locked --git https://github.com/anomalyco/rune --rev "$rev" rune-cli
+      - name: Download appimagetool
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          curl -fsSL -o runtime https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+          sha256sum -c <<'EOF'
+          ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool
+          2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  runtime
+          EOF
+          chmod +x appimagetool
+      - name: Package
+        env:
+          APPIMAGETOOL: ${{ runner.temp }}/appimagetool
+          APPIMAGE_RUNTIME_FILE: ${{ runner.temp }}/runtime
+        run: |
+          cargo build --release --locked
+          rune bundle --bin-path target/release/keepo --out-dir "$RUNNER_TEMP/bundle" --format deb,appimage
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          mkdir dist
+          mv "$RUNNER_TEMP"/bundle/*.AppImage "dist/Keepo-$version-linux-x86_64.AppImage"
+          # Rune declares no dependencies, and most of these are only looked for at run time.
+          dpkg-deb -R "$RUNNER_TEMP"/bundle/*.deb "$RUNNER_TEMP/deb"
+          echo "Depends: libc6 (>= 2.39), libfontconfig1, libgcc-s1, libvulkan1, libwayland-client0, libxcb1, libxkbcommon0, libxkbcommon-x11-0" >> "$RUNNER_TEMP/deb/DEBIAN/control"
+          dpkg-deb --root-owner-group -b "$RUNNER_TEMP/deb" "dist/Keepo-$version-linux-amd64.deb"
+      - name: Open the packages
+        run: |
+          sudo apt-get update
+          # Mesa brings a software GPU.
+          sudo apt-get install -y mesa-vulkan-drivers xvfb ./dist/*.deb
+          xvfb-run packaging/smoke.sh keepo
+          xvfb-run packaging/smoke.sh ./dist/*.AppImage
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-linux
+          path: dist/
+          if-no-files-found: error
+
+  macos:
+    name: macOS
+    needs: tests
+    if: ${{ !cancelled() && needs.tests.result == 'success' }}
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - name: Install the rune command line
+        run: |
+          rev=$(sed -n 's/^rev = "\(.*\)"$/\1/p' Cargo.toml)
+          cargo install --locked --git https://github.com/anomalyco/rune --rev "$rev" rune-cli
+      - name: Package
+        run: |
+          cargo build --release --locked
+          rune bundle --bin-path target/release/keepo --out-dir "$RUNNER_TEMP/bundle" --format dmg --sign-identity -
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          mkdir dist
+          mv "$RUNNER_TEMP"/bundle/*.dmg "dist/Keepo-$version-macos-arm64.dmg"
+      - name: Open the package
+        run: |
+          mkdir "$RUNNER_TEMP/dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" dist/*.dmg
+          cp -R "$RUNNER_TEMP/dmg/Keepo.app" "$RUNNER_TEMP/"
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          codesign --verify --deep --strict "$RUNNER_TEMP/Keepo.app"
+          packaging/smoke.sh "$RUNNER_TEMP/Keepo.app/Contents/MacOS/keepo"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-macos
+          path: dist/
+          if-no-files-found: error
