@@ -15,14 +15,15 @@ It is at version 0.1.0, has had no external audit and has no installer yet, so y
 
 ## Features
 
+- **Overview:** the first page shows each entry as a lock pin, with the passwords that need attention out of line, and the entries you used last.
 - **Entries:** stores passwords, notes and Wi-Fi networks, with folders and search.
 - **Two-factor codes:** generates TOTP codes from a site's key or `otpauth://` link.
 - **Generator:** creates passwords of 8 to 64 characters, or of 4 to 9 Portuguese words.
-- **Warnings:** points out passwords that are very common, short, repeated, weak or more than a year old. The check runs on your computer.
+- **Warnings:** points out passwords that are very common, short, repeated, weak or more than a year old. You can ignore a warning, or turn off the one about age. The check runs on your device.
 - **History and trash:** keeps the last 10 passwords of each entry, and deleted entries for 30 days.
 - **Backups:** copies the vault to another folder, on demand or daily. Automatic backups are off by default.
 - **Import:** reads CSV files from Chrome, Firefox, Safari, Bitwarden and KeePassXC.
-- **Appearance:** has four themes, adjustable text size and a reduced motion option.
+- **Preferences:** has four themes, adjustable text size, reduced motion, list order and the page to open first. On a computer, Keepo can also start when you log in.
 
 | Unlocking | Generator | Security |
 | --- | --- | --- |
@@ -53,13 +54,15 @@ To put it on an Android device, install the [Rune](https://github.com/anomalyco/
 rune android run --manifest-path android/Cargo.toml --abi arm64-v8a
 ```
 
-On Android the vault lives inside the app and is deleted with it. **Backup** saves a copy wherever you choose; there are no automatic backups there.
+On Android the vault lives inside the app and is deleted with it. On the **Backup** page, **Salvar uma cópia** (Save a copy) writes one wherever you choose; there are no automatic backups there. A vault that requires a key file opens on Android, but you can only turn that requirement on from a computer.
 
 ## Getting started
 
 1. Create a vault with a strong password: 12 or more characters with upper and lower case, a number and a symbol, or four or more unrelated words. Keepo ticks off each rule as you type, and refuses passwords that are easy to guess, in English or Portuguese.
 2. To bring passwords from another program, export a CSV and click **Importar CSV** (Import CSV) on the **Todos os registros** (All entries) page. Delete the CSV afterwards, because it holds everything unprotected.
 3. Under **Backup**, choose a folder, preferably on another disk.
+
+Where a page needs explaining, the info button at the top right tells you more about it.
 
 | Shortcut | Action |
 | --- | --- |
@@ -85,9 +88,10 @@ Vaults from before the manifest are upgraded the first time they open, and older
 
 ### While the program is open
 
-- The vault locks after 5 minutes without use, when the computer sleeps and when the screen is locked. Locking on minimize is optional.
-- A copied password leaves the clipboard after 30 seconds, and a revealed password is hidden again after the same time. You can change both delays.
+- The vault locks after 5 minutes without use, when the computer sleeps and when the screen is locked. Locking on minimize, or on leaving the app on Android, is optional.
+- A copied password leaves the clipboard after 30 seconds, and a revealed password is hidden again after the same time. You can change these delays, and the one for locking, in the **Segurança** (Security) tab of **Preferências** (Preferences).
 - From the third wrong password in a row, you have to wait before trying again, for up to 30 seconds.
+- On Android, the app is hidden from screenshots and from the recent apps preview.
 - On Linux and macOS, the program limits core dumps so that a crash does not write the open vault to disk.
 
 ### What it does not protect against
