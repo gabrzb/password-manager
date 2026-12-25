@@ -1,4 +1,4 @@
-use rune::{El, ScrollSpec, Tx, col, el, row, text};
+use rune::{Align, El, ScrollSpec, Tx, col, el, row, text};
 
 use crate::ui::components::{Tone, VAULT_SIDE, button, logo, padlock};
 use crate::ui::format;
@@ -26,12 +26,12 @@ pub fn view(state: &State) -> El {
                 .role("button")
                 .label(format!("Abrir {name}, {place}"))
                 .focusable(true)
-                .mr(if index == 0 { 0.0 } else { 48.0 })
+                .mr(if index == 0 || compact { 0.0 } else { 48.0 })
                 .h(72.0)
                 .px(28.0)
                 .gap(2.0)
                 .justify_center()
-                .corners([36.0, 0.0, 0.0, 36.0])
+                .corners(if compact { [36.0; 4] } else { [36.0, 0.0, 0.0, 36.0] })
                 .fill(fill)
                 .hover(theme::focus().alpha(0.15))
                 .focus_ring(3.0, 1.0, theme::focus())
@@ -48,7 +48,7 @@ pub fn view(state: &State) -> El {
     };
     let first = state.settings.vaults.is_empty();
     let side = if compact {
-        col().w_full().h_full().pt(24.0).pb(24.0).pl(16.0)
+        col().w_full().h_full().pt(24.0).pb(24.0).px(16.0)
     } else {
         col().w(VAULT_SIDE).h_full().pt(40.0).pb(40.0).pl(48.0)
     };
@@ -58,7 +58,11 @@ pub fn view(state: &State) -> El {
         .child(logo())
         .child(el().grow(1.0).min_h(16.0))
         .child(
-            text(title).font(if compact { HEADLINE } else { DISPLAY }).color(theme::text_on_identity()).mb(if first { 0.0 } else { 32.0 }),
+            text(title)
+                .font(if compact { HEADLINE } else { DISPLAY })
+                .color(theme::text_on_identity())
+                .align(if compact { Align::Center } else { Align::Start })
+                .mb(if first { 0.0 } else { 32.0 }),
         )
         .children((!first).then(|| {
             if compact {
@@ -68,7 +72,7 @@ pub fn view(state: &State) -> El {
             }
         }))
         .child(
-            row()
+            if compact { row().justify_center() } else { row() }
                 .gap(12.0)
                 .pt(24.0)
                 .child(create(if first { Tone::PrimaryOnIdentity } else { Tone::QuietOnIdentity }))
