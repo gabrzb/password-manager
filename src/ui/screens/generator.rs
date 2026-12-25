@@ -1,79 +1,17 @@
-use std::f32::consts::{PI, TAU};
+use rune::tok::TextStyle;
+use rune::{Cursor, Drag, El, Phase, ScrollSpec, Tx, col, el, row, text};
 
-use rune::{Cursor, Drag, El, Phase, ScrollSpec, Tx, col, row, text};
-
-use super::blank;
-use crate::core::generator::{MAX_LENGTH, MIN_LENGTH};
+use crate::core::generator::{MAX_LENGTH, MAX_WORDS, MIN_LENGTH, MIN_WORDS, Options};
 use crate::core::model::Kind;
-use crate::ui::components::{Side, Tone, button, dial, icon_button, segmented, stepper, switch};
+use crate::ui::components::{Dial, Scale, Side, Tone, button, icon_button, segmented, stepper, switch};
 use crate::ui::state::{Session, State};
-use crate::ui::theme::{self, BODY, DISPLAY, HEADLINE, TITLE};
+use crate::ui::theme::{self, BODY, DISPLAY, TITLE};
 use crate::ui::{format, icons, layout};
-
-/// Largest size of the dial and its settings, which stay together in the middle of a bigger window.
-const BLOCK: (f32, f32) = (1200.0, 640.0);
-/// Height of the length control under the dial, with the gap between them.
-const STEPPER: f32 = 68.0;
 
 pub fn view(session: &Session) -> El {
     let (width, height) = (layout::page_width(), layout::size().1);
     let (compact, margin) = (layout::compact(), layout::margin());
-    let options = session.options;
-    let toggle = |key: &'static str, label: &'static str, on: bool, flip: fn(&mut Session)| {
-        row()
-            .gap(10.0)
-            .center_y()
-            .child(switch(Side::Identity, key, label, on, move |s, _| {
-                if let Some(session) = &mut s.session {
-                    flip(session);
-                }
-                s.generate();
-            }))
-            .child(text(label).font(BODY).color(theme::text_on_identity()).a11y_hidden())
-    };
-    let length = session.generated.chars().count();
-    let block = if compact { width - margin * 2.0 } else { (width - margin * 2.0).min(BLOCK.0) };
-    let fit = block / length.max(1) as f32;
-    // On a phone a long password goes on to the next line instead of shrinking.
-    let cell = if compact { fit.clamp(20.0, 32.0) } else { fit.min(48.0) };
-    let line = if !compact {
-        72.0
-    } else if cell > fit {
-        32.0
-    } else {
-        56.0
-    };
-    let mut letters = row().key("letters").a11y_hidden();
-    if compact {
-        letters = letters.px(margin).flex_wrap().pt(16.0).pb(16.0);
-    }
-    let font = match cell {
-        ..20.0 => BODY,
-        ..34.0 => TITLE,
-        ..48.0 => HEADLINE,
-        _ => DISPLAY,
-    };
-    let letter = |c: char| {
-        text(c.to_string())
-            .font(font)
-            .color(theme::text_on_secret())
-            .size(cell, line)
-            .align(rune::Align::Center)
-            .align_y(rune::Align::Center)
-    };
-    letters = if compact && options.by_words {
-        letters.children(session.generated.split_inclusive('-').map(|word| row().children(word.chars().map(letter))))
-    } else {
-        letters.children(session.generated.chars().map(letter))
-    };
-    let mut characters = row().gap(if compact { 20.0 } else { 24.0 }).center_y().flex_wrap();
-    if !options.by_words {
-        characters = characters
-            .child(toggle("lower", "Minúsculas", options.lower, |s| s.options.lower ^= true))
-            .child(toggle("upper", "Maiúsculas", options.upper, |s| s.options.upper ^= true))
-            .child(toggle("digits", "Números", options.digits, |s| s.options.digits ^= true))
-            .child(toggle("symbols", "Símbolos", options.symbols, |s| s.options.symbols ^= true));
-    }
+    let (dial, options) = (Dial::on_page(), session.options);
     let mode = segmented(
         "by-words",
         "Tipo de senha",
@@ -86,83 +24,133 @@ pub fn view(session: &Session) -> El {
             s.generate();
         },
     );
-    let band = (height * 0.2).clamp(150.0, 260.0);
-    let room = (height - band - margin * 2.0).min(BLOCK.1);
-    let size = if compact { 220.0 } else { (room - STEPPER).min(width * 0.36) };
-    let mut wheel = dial(size, length, session.dial, session.trimming);
-    if !options.by_words {
-        wheel = wheel.cursor(Cursor::Grab).help("Gire para mudar o tamanho").on_drag(turn);
-    }
     let sizes = stepper(Side::Identity, "length", "Tamanho da senha", &format::size(&options), |s, by| {
         s.change_length(by);
         s.generate();
     });
+    let drawing = dial.view(&session.generated, options.by_words, &scale(&options), session.dial, session.trimming);
+    let grips = dial.grips().into_iter().map(|[x, y, wide, high]| {
+        el().absolute(x, y)
+            .size(wide, high)
+            .cursor(Cursor::Grab)
+            .on_drag(move |s: &mut State, drag: &mut Drag, _: &mut Tx| turn(s, drag, [x, y]))
+    });
+    let sizes = row().w_full().justify_center().child(sizes);
+    let all = col().key("machine").w_full().fill(theme::surface_secret());
     if compact {
-        let made = col().fill(theme::surface_secret()).child(row().px(margin).pt(12.0).child(mode)).child(letters);
-        return col()
-            .key("machine")
-            .h_full()
-            .fill(theme::surface_identity())
-            .scroll(ScrollSpec::default())
-            .child(made)
-            .child(
-                col()
-                    .padding(margin)
-                    .pb(24.0)
-                    .gap(28.0)
-                    .child(result(session))
-                    .child(row().w_full().justify_center().child(wheel))
-                    .child(col().key("options").min_w(0.0).gap(32.0).child(characters).child(sizes))
-                    .child(previous(session)),
-            );
+        let ground = dial.knob_top() + 200.0;
+        return col().h_full().fill(theme::surface_identity()).scroll(ScrollSpec::default()).child(
+            all.child(drawing)
+                .child(el().absolute(0.0, ground).size(width, 4000.0).fill(theme::surface_identity()))
+                .children(grips)
+                .child(col().w_full().h(dial.knob_top()).pt(8.0).child(row().w_full().justify_center().child(mode)))
+                .child(
+                    col()
+                        .w_full()
+                        .px(margin)
+                        .pt(26.0)
+                        .pb(24.0)
+                        .gap(20.0)
+                        .child(sizes)
+                        .child(result(session, DISPLAY))
+                        .children(kinds(&options))
+                        .child(previous(session)),
+                ),
+        );
     }
-    let made = col().w(block).h_full().justify_between().child(row().child(mode)).child(letters);
-    let mut side = col().grow(1.0).min_w(0.0).h_full().gap(28.0).child(result(session));
-    if !options.by_words {
-        side = side.child(characters);
-    }
-    let machine = row()
-        .key("machine")
-        .w(block)
-        .h((size + STEPPER).max(460.0).min(room))
-        .gap(64.0)
-        .child(col().gap(24.0).child(wheel).child(row().justify_center().child(sizes)))
-        .child(side.child(previous(session)));
-    col()
-        .h_full()
-        .fill(theme::surface_identity())
-        .child(row().w_full().h(band).pt(16.0).pb(12.0).justify_center().fill(theme::surface_secret()).child(made))
-        .child(row().w_full().grow(1.0).min_h(0.0).center().child(machine))
+    let rating = TextStyle::new(80.0 * dial.size().min(1.2), 400.0);
+    // The page under the dial is as tall as the window, so its parts share what is left.
+    let space = |share: f32| el().grow(share).min_h(8.0);
+    all.h_full()
+        .child(drawing)
+        .child(el().absolute(0.0, dial.ground()).size(width, height).fill(theme::surface_identity()))
+        .children(grips)
+        .child(col().w_full().h(dial.knob_top()).px(margin).pt(16.0).child(row().child(mode)))
+        .child(
+            col()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .pt(26.0 * dial.size())
+                .pb(24.0)
+                .child(sizes)
+                .child(space(30.0))
+                .child(result(session, rating))
+                .child(space(50.0))
+                .child(row().w_full().h(26.0).children(kinds(&options)))
+                .child(space(66.0))
+                .child(row().w_full().px(margin).child(previous(session))),
+        )
 }
 
-/// Clockwise adds characters, and the dial stops with the hand at the shortest and the longest.
-fn turn(s: &mut State, drag: &mut Drag, _: &mut Tx) {
-    const STEP: f32 = TAU / 24.0;
+fn scale(options: &Options) -> Scale {
+    if options.by_words {
+        return Scale { marks: MIN_WORDS..=MAX_WORDS, value: options.words, every: 1, step: 9_f32.to_radians() };
+    }
+    let step: f32 = if layout::compact() { 3.2 } else { 2.0 };
+    Scale { marks: MIN_LENGTH..=MAX_LENGTH, value: options.length, every: 5, step: step.to_radians() }
+}
+
+/// The scale follows the hand, and stops with it at the shortest and the longest.
+fn turn(s: &mut State, drag: &mut Drag, [left, top]: [f32; 2]) {
     let Some(session) = &mut s.session else {
         return;
     };
-    let angle = (drag.y - drag.h / 2.0).atan2(drag.x - drag.w / 2.0);
+    let dial = Dial::on_page();
+    let (x, y) = (left + drag.x, top + drag.y);
+    let angle = dial.angle(x, y);
     if drag.phase != Phase::Move {
         session.trimming = false;
-        drag.data_xy = [angle, 0.0];
+        session.dial = 0.0;
+        drag.data_xy = [angle, if dial.holds(x, y) { 1.0 } else { 0.0 }];
         return;
     }
-    let [last, pending] = drag.data_xy;
-    let moved = (angle - last + PI).rem_euclid(TAU) - PI;
-    let pending = pending + moved;
-    let steps = (pending / STEP).trunc();
-    let before = session.options.length;
-    let wanted = (before as f32 + steps).clamp(MIN_LENGTH as f32, MAX_LENGTH as f32) as usize;
-    let blocked = (before == MIN_LENGTH && pending < 0.0) || (before == MAX_LENGTH && pending > 0.0);
-    drag.data_xy = [angle, if blocked { 0.0 } else { pending - steps * STEP }];
-    if blocked {
+    let [last, held] = drag.data_xy;
+    if held == 0.0 {
         return;
     }
-    session.dial += moved;
-    s.trim(wanted);
+    drag.data_xy[0] = angle;
+    let Scale { marks, value, step, .. } = scale(&session.options);
+    let moved = session.dial + angle - last;
+    let wanted = (value as f32 - (moved / step).round()).clamp(*marks.start() as f32, *marks.end() as f32);
+    let by = wanted as i32 - value as i32;
+    let rest = moved + by as f32 * step;
+    session.dial = rest.clamp(-step / 2.0, step / 2.0);
+    s.trim(by);
 }
 
-fn result(session: &Session) -> El {
+fn kinds(options: &Options) -> Option<El> {
+    if options.by_words {
+        return None;
+    }
+    let compact = layout::compact();
+    let toggle = |key: &'static str, label: &'static str, on: bool, flip: fn(&mut Session)| {
+        let ink = if on { theme::text_on_identity() } else { theme::text_on_identity_muted() };
+        let all = row()
+            .gap(10.0)
+            .center_y()
+            .child(switch(Side::Identity, key, label, on, move |s, _| {
+                if let Some(session) = &mut s.session {
+                    flip(session);
+                }
+                s.generate();
+            }))
+            .child(text(label).font(BODY).color(ink).a11y_hidden());
+        if compact { all.grow(1.0).flex_basis(0.0) } else { all }
+    };
+    let lower = toggle("lower", "Minúsculas", options.lower, |s| s.options.lower ^= true);
+    let upper = toggle("upper", "Maiúsculas", options.upper, |s| s.options.upper ^= true);
+    let digits = toggle("digits", "Números", options.digits, |s| s.options.digits ^= true);
+    let symbols = toggle("symbols", "Símbolos", options.symbols, |s| s.options.symbols ^= true);
+    Some(if compact {
+        let pair = |a, b| row().w_full().gap(12.0).child(a).child(b);
+        col().key("options").w_full().gap(20.0).child(pair(lower, upper)).child(pair(digits, symbols))
+    } else {
+        row().key("options").w_full().justify_center().gap(32.0).children([lower, upper, digits, symbols])
+    })
+}
+
+fn result(session: &Session, rating: TextStyle) -> El {
     let bits = session.options.bits();
     let (title, detail) = match bits {
         0..50 => ("Fraca", format!("{bits} bits. Ligue mais tipos ou aumente o tamanho.")),
@@ -171,81 +159,93 @@ fn result(session: &Session) -> El {
         _ => ("Muito forte", format!("{bits} bits de sorteio")),
     };
     let compact = layout::compact();
-    col().w_full().gap(16.0).child(
-        text(title).key("rating").font(if compact { HEADLINE } else { DISPLAY }).color(theme::text_on_identity()),
-    )
-    .child(text(detail).font(if compact { BODY } else { TITLE }).color(theme::text_on_identity_muted()).wrap())
-    .child(
-        row()
-            .gap(if compact { 8.0 } else { 12.0 })
-            .flex_wrap()
-            .child(button(Tone::PrimaryOnIdentity, "use", None, "Salvar em registro").on_press(
-                |s: &mut State, tx: &mut Tx| {
+    let action = |tone, key: &str, glyph, label: &str| {
+        if compact {
+            button(tone, key, None, label).h(48.0).px(8.0).grow(1.0).flex_basis(0.0)
+        } else {
+            button(tone, key, glyph, label)
+        }
+    };
+    let save = action(Tone::PrimaryOnIdentity, "use", None, if compact { "Salvar" } else { "Salvar em registro" });
+    let centered = |line: El| row().w_full().justify_center().child(line);
+    col()
+        .w_full()
+        .child(centered(text(title).key("rating").font(rating).color(theme::text_on_identity())))
+        .child(centered(
+            text(detail)
+                .font(if compact { BODY } else { TITLE })
+                .color(theme::text_on_identity_muted())
+                .align(rune::Align::Center)
+                .wrap()
+                .mt(if compact { 6.0 } else { 12.0 }),
+        ))
+        .child(
+            row()
+                .w_full()
+                .justify_center()
+                .gap(8.0)
+                .mt(if compact { 20.0 } else { 28.0 })
+                .child(save.on_press(|s: &mut State, tx: &mut Tx| {
                     let Some(session) = &s.session else { return };
                     let secret = rune::TextEdit::new(session.generated.as_str()).secure();
                     s.new_entry(Kind::Password, None, tx);
                     s.editor.secret = secret;
-                },
-            ))
-            .child(button(Tone::QuietOnIdentity, "copy-new", Some(&icons::COPY), "Copiar").on_press(
-                |s: &mut State, tx: &mut Tx| {
-                    let Some(session) = &s.session else { return };
-                    let secret = session.generated.to_string();
-                    s.copy_secret(secret, "Senha copiada", tx);
-                },
-            ))
-            .child(
-                button(Tone::QuietOnIdentity, "again", Some(&icons::DICE_FIVE), "Sortear outra")
-                    .on_press(|s: &mut State| s.generate()),
-            ),
-    )
+                }))
+                .child(action(Tone::QuietOnIdentity, "copy-new", Some(&icons::COPY), "Copiar").on_press(
+                    |s: &mut State, tx: &mut Tx| {
+                        let Some(session) = &s.session else { return };
+                        let secret = session.generated.to_string();
+                        s.copy_secret(secret, "Senha copiada", tx);
+                    },
+                ))
+                .child(
+                    action(Tone::QuietOnIdentity, "again", Some(&icons::DICE_FIVE), "Sortear outra")
+                        .on_press(|s: &mut State| s.generate()),
+                ),
+        )
 }
 
 fn previous(session: &Session) -> El {
-    let mut list = col().key("previous");
-    list = if layout::compact() {
-        list.w_full()
+    const GAP: f32 = 32.0;
+    let compact = layout::compact();
+    let line = || el().h(1.0).w_full().fill(theme::border_on_identity()).a11y_hidden();
+    let note = if session.previous.is_empty() {
+        "As senhas que você descartar aqui ficam à mão até o cofre ser bloqueado."
     } else {
-        list.w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default())
+        "As anteriores somem quando o cofre é bloqueado."
     };
-    if session.previous.is_empty() {
-        return list.child(blank("Anteriores", "As senhas que você descartar aqui ficam à mão até o cofre ser bloqueado."));
-    }
-    list = list.child(
-        text("As anteriores somem quando o cofre é bloqueado.")
-            .font(BODY)
-            .color(theme::text_on_identity_muted())
-            .wrap()
-            .mb(8.0),
-    );
+    let note = text(note).font(BODY).color(theme::text_on_identity_muted()).wrap();
     let zone = jiff::tz::TimeZone::system();
-    for (index, (password, at)) in session.previous.iter().enumerate() {
+    let columns = ((layout::page_width() - layout::margin() * 2.0 + GAP) / (264.0 + GAP)).round().max(1.0);
+    let wide = (layout::page_width() - layout::margin() * 2.0 + GAP) / columns - GAP;
+    let made = session.previous.iter().enumerate().map(|(index, (password, at))| {
         let time = at.to_zoned_datetime(zone.clone());
         let length = format::count(password.chars().count(), "caractere", "caracteres");
-        list = list.child(
-            row()
-                .key(format!("previous-{index}"))
-                .h(48.0)
-                .gap(12.0)
-                .center_y()
-                .child(text(length.clone()).font(BODY).color(theme::text_on_identity()).grow(1.0))
-                .child(
-                    text(format!("Sorteada às {:02}:{:02}", time.hour(), time.minute()))
-                        .font(BODY)
-                        .color(theme::text_on_identity_muted()),
-                )
-                .child(
-                    icon_button("copy", &icons::COPY, &format!("Copiar a de {length}"), theme::text_on_identity())
-                        .on_press(move |s: &mut State, tx: &mut Tx| {
-                            let Some(session) = &s.session else { return };
-                            let Some((password, _)) = session.previous.get(index) else {
-                                return;
-                            };
-                            let secret = password.to_string();
-                            s.copy_secret(secret, "Senha copiada", tx);
-                        }),
-                ),
-        );
+        let size = text(length.clone()).font(BODY).color(theme::text_on_identity());
+        let drawn = text(format!("Sorteada às {:02}:{:02}", time.hour(), time.minute()))
+            .font(BODY)
+            .color(theme::text_on_identity_muted());
+        let copy = icon_button("copy", &icons::COPY, &format!("Copiar a de {length}"), theme::text_on_identity())
+            .on_press(move |s: &mut State, tx: &mut Tx| {
+                let Some(session) = &s.session else { return };
+                let Some((password, _)) = session.previous.get(index) else {
+                    return;
+                };
+                let secret = password.to_string();
+                s.copy_secret(secret, "Senha copiada", tx);
+            });
+        let item = row().key(format!("previous-{index}")).center_y();
+        if compact {
+            item.w_full().h(52.0).gap(12.0).child(size.grow(1.0)).child(drawn).child(copy)
+        } else {
+            item.w(wide).h(48.0).child(col().gap(4.0).grow(1.0).child(size).child(drawn)).child(copy)
+        }
+    });
+    if compact {
+        return col().key("previous").w_full().child(line()).child(note.mt(16.0).mb(4.0)).children(made);
     }
-    list
+    // Rows past the last one that fits are a scroll away.
+    let rows = if layout::size().1 >= 1000.0 { 2.0 } else { 1.0 };
+    let list = row().key("previous").w_full().h(rows * 56.0 - 8.0).gap(GAP).flex_wrap().scroll(ScrollSpec::default());
+    col().w_full().child(note.mb(12.0)).child(line()).child(list.mt(13.0).children(made))
 }

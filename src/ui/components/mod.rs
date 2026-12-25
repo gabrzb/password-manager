@@ -13,7 +13,7 @@ mod split;
 mod toggles;
 
 pub use button::{Tone, button, disabled, floating_button, icon_button};
-pub use dial::dial;
+pub use dial::{Dial, Scale};
 pub use field::{field, labeled, search_field};
 pub use lock::{Pin, TYPED, lock_row};
 pub use lock_scene::{VAULT_SIDE, lock_scene, padlock};
