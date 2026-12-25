@@ -23,7 +23,7 @@ use rune::{
     Tx, col, el, row, text,
 };
 
-use components::{icon_button, lock_scene, sidebar, title};
+use components::{icon_button, sidebar, title};
 use screens::{
     backup, create, dialogs, editor as editor_screen, entries, generator, home, login, preferences, security, trash,
     vaults,
@@ -196,14 +196,18 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
     });
     stage = stage.child(el().key("front").absolute(0.0, 0.0).w_full().h_full().children(front));
     if state.session.is_some() && state.unlocking.covers_page() && !layout::short() {
-        stage = stage.child(lock_scene(width, height, &state.unlocking.pose()).absolute(0.0, 0.0).on_press(
-            |s: &mut State, tx: &mut Tx| {
-                s.skip_unlocking(tx);
-            },
-        ));
+        stage = stage.child(
+            el().key("film")
+                .absolute(0.0, 0.0)
+                .size(width, height)
+                .on_press(|s: &mut State, tx: &mut Tx| {
+                    s.skip_unlocking(tx);
+                })
+                .child(login::view(state).inert().a11y_hidden()),
+        );
     }
     let floating = layout::compact() && state.creates();
-    if floating {
+    if floating && state.screen != Screen::Page(Page::Home) {
         let kind = if let Screen::Page(Page::Kind(kind)) = state.screen { Some(kind) } else { None };
         stage = stage.child(entries::new_button(kind));
     }
@@ -234,7 +238,7 @@ fn top_bar(state: &State, page: Page) -> El {
     row()
         .key("top-bar")
         .w_full()
-        .h(56.0)
+        .h(layout::TOP_BAR)
         .px(4.0)
         .gap(4.0)
         .center_y()

@@ -13,7 +13,6 @@ pub static FOLDER_PLUS: Icon = Icon::svg("folder-plus", include_str!("../../asse
 pub static HOUSE: Icon = Icon::svg("house", include_str!("../../assets/icons/house.svg"));
 pub static KEY: Icon = Icon::svg("key", include_str!("../../assets/icons/key.svg"));
 pub static LIST: Icon = Icon::svg("list", include_str!("../../assets/icons/list.svg"));
-pub static LOCK_SIMPLE: Icon = Icon::svg("lock-simple", include_str!("../../assets/icons/lock-simple.svg"));
 pub static MAGNIFYING_GLASS: Icon = Icon::svg("magnifying-glass", include_str!("../../assets/icons/magnifying-glass.svg"));
 pub static MINUS: Icon = Icon::svg("minus", include_str!("../../assets/icons/minus.svg"));
 pub static NOTE: Icon = Icon::svg("note", include_str!("../../assets/icons/note.svg"));

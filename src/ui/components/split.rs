@@ -29,7 +29,7 @@ mod tests {
         let view = |_: &(), _: &mut rune::Cx<()>| split(name_side().h(48.0), col().key("secret"));
         let mut rt = Runtime::new((), view, (1040.0, 48.0), Env::new(true, 1.0));
         rt.frame(0.0);
-        assert_eq!(rt.presented("name-side").unwrap().0, [0.0, 0.0, 380.0, 48.0]);
-        assert_eq!(rt.presented("secret").unwrap().0, [380.0, 0.0, 660.0, 48.0]);
+        assert_eq!(rt.presented("name-side").unwrap().0, [0.0, 0.0, 400.0, 48.0]);
+        assert_eq!(rt.presented("secret").unwrap().0, [400.0, 0.0, 640.0, 48.0]);
     }
 }

@@ -6,30 +6,36 @@ const EJECT: Spring = Spring::new(0.5, 0.0);
 const HELD: f64 = 0.42;
 const REFUSED: f64 = 1.1;
 
-const ALIGN: (f64, f64) = (0.0, 0.2);
-const TURN: (f64, f64) = (0.2, 0.46);
-const POP: f64 = 0.4;
-const SWING: (f64, f64) = (0.5, 0.86);
-const WITHDRAW: (f64, f64) = (0.62, 0.86);
-/// When the vault page may appear behind the lock.
-const PARTS: f64 = 0.76;
-const PARTED: f64 = 1.3;
-const ARRIVE: (f64, f64) = (0.98, 1.7);
+const LIFT: (f64, f64) = (0.02, 0.3);
+const TURN: (f64, f64) = (0.2, 0.8);
+/// The halves part here, when the vault page may appear behind them.
+const PARTS: (f64, f64) = (0.72, 1.5);
+const ARRIVE: (f64, f64) = (1.15, 2.25);
+const NAMES: f64 = 1.75;
 
-const MEETS: (f64, f64) = (0.0, 0.42);
-const SWINGS_BACK: (f64, f64) = (0.34, 0.62);
-const CLICKS: (f64, f64) = (0.6, 0.72);
-const TURNS_BACK: (f64, f64) = (0.72, 0.96);
-const LOOSENS: (f64, f64) = (0.94, 1.12);
+const SPIN: (f64, f64) = (0.05, 1.0);
+const RETRACT: (f64, f64) = (0.35, 1.05);
+/// The new vault appears behind the door as soon as it moves.
+const SWING: (f64, f64) = (0.95, 2.35);
+const LIGHT: (f64, f64) = (1.05, 1.75);
+const NEAR: (f64, f64) = (1.45, 2.85);
+const FIRST_KEY: (f64, f64) = (2.6, 3.6);
+
+const MEETS: (f64, f64) = (0.0, 0.5);
+const TURNS_BACK: (f64, f64) = (0.4, 0.85);
+const LOOSENS: (f64, f64) = (0.8, 1.05);
 /// The same for every vault, so closing never tells how long the password is.
 const CLOSING_TEETH: usize = 8;
 const LONGEST_STEP: f64 = 1.0 / 20.0;
+/// Long enough for the names over every pin.
+const FILM: f64 = 3.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Phase {
     Typing,
     Refused { since: f64, teeth: usize },
     Open { since: f64, teeth: usize },
+    Created { since: f64, typed: usize },
     Closing { since: f64 },
     Arriving { since: f64 },
 }
@@ -39,19 +45,23 @@ enum Phase {
 pub struct Pose {
     /// Teeth inside the lock, with fractions while the key slides.
     pub key: f32,
-    pub refused: f32,
-    /// Teeth of the right password, known only after it opened.
-    pub teeth: Option<usize>,
-    pub aligned: f32,
-    /// Radians.
+    /// How far a refused key shakes to one side, from -1 to 1.
+    pub shake: f32,
+    /// The pins that the key does not reach leave the line where the lock opens.
+    pub lifted: f32,
     pub turn: f32,
-    pub pop: f32,
-    pub swing: f32,
-    pub withdrawn: f32,
     /// The halves of the lock slide off the page behind it.
     pub apart: f32,
-    /// How far the padlock is from its place here to its place in the list of vaults.
-    pub away: f32,
+}
+
+/// Everything the door of a new vault shows at one instant.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Door {
+    pub spin: f32,
+    pub retracted: f32,
+    pub open: f32,
+    pub light: f32,
+    pub near: f32,
 }
 
 pub struct Unlocking {
@@ -74,7 +84,7 @@ fn part(t: f64, (from, to): (f64, f64)) -> f32 {
 }
 
 fn smooth(p: f32) -> f32 {
-    p * p * (3.0 - 2.0 * p)
+    if p < 0.5 { 4.0 * p.powi(3) } else { 1.0 - (2.0 - 2.0 * p).powi(3) / 2.0 }
 }
 
 impl Unlocking {
@@ -83,7 +93,7 @@ impl Unlocking {
         Unlocking { phase: Phase::Closing { since: 0.0 }, key: CLOSING_TEETH as f32, ..Unlocking::default() }
     }
 
-    /// Starts from the padlock of the list of vaults.
+    /// The halves of the lock close over the list of vaults.
     pub fn arriving_from_vaults() -> Self {
         Unlocking { phase: Phase::Arriving { since: 0.0 }, ..Unlocking::default() }
     }
@@ -96,24 +106,51 @@ impl Unlocking {
         self.phase = Phase::Open { since: self.now, teeth };
     }
 
+    pub fn create(&mut self, typed: usize) {
+        self.phase = Phase::Created { since: self.now, typed };
+    }
+
     fn opened_for(&self) -> Option<f64> {
         match self.phase {
-            Phase::Open { since, .. } => Some(self.now - since),
+            Phase::Open { since, .. } | Phase::Created { since, .. } => Some(self.now - since),
             _ => None,
         }
     }
 
+    /// When the vault page may appear, when it is all in sight, and when its key comes in.
+    fn cues(&self) -> (f64, f64, (f64, f64)) {
+        match self.phase {
+            Phase::Created { .. } => (SWING.0, NEAR.1, FIRST_KEY),
+            _ => (PARTS.0, PARTS.1, ARRIVE),
+        }
+    }
+
     pub fn ready_to_enter(&self) -> bool {
-        self.opened_for().is_some_and(|t| t >= PARTS)
+        self.opened_for().is_some_and(|t| t >= self.cues().0)
     }
 
     pub fn covers_page(&self) -> bool {
-        self.opened_for().is_some_and(|t| t < PARTED)
+        self.opened_for().is_some_and(|t| t < self.cues().1)
     }
 
     /// How far the big key of the home page is from its place, from 1 to 0.
     pub fn arriving(&self) -> f32 {
-        self.opened_for().map_or(0.0, |t| (1.0 - part(t, ARRIVE)).powi(3))
+        self.opened_for().map_or(0.0, |t| (1.0 - part(t, self.cues().2)).powi(3))
+    }
+
+    /// Opacity of the name over a pin of the home page.
+    pub fn name(&self, pin: usize) -> f32 {
+        let from = NAMES + pin as f64 * 0.05;
+        self.opened_for().map_or(1.0, |t| part(t, (from, from + 0.25)))
+    }
+
+    /// The door that opens onto a new vault, and how many characters its password has.
+    pub fn door(&self) -> Option<(Door, usize)> {
+        let Phase::Created { since, typed } = self.phase else {
+            return None;
+        };
+        let at = |span| smooth(part(self.now - since, span));
+        Some((Door { spin: at(SPIN), retracted: at(RETRACT), open: at(SWING), light: at(LIGHT), near: at(NEAR) }, typed))
     }
 
     /// Moves the film and tells whether it needs another frame.
@@ -122,7 +159,7 @@ impl Unlocking {
         self.seen = clock;
         self.now += passed;
         let now = self.now;
-        if self.opened_for().is_some_and(|t| t >= ARRIVE.1) {
+        if self.opened_for().is_some_and(|t| t >= self.cues().2.1.max(FILM)) {
             *self = Unlocking { seen: clock, ..Unlocking::default() };
             return true;
         }
@@ -156,50 +193,25 @@ impl Unlocking {
     }
 
     pub fn pose(&self) -> Pose {
-        let mut pose = Pose {
-            key: self.key.max(0.0),
-            refused: 0.0,
-            teeth: None,
-            aligned: 0.0,
-            turn: 0.0,
-            pop: 0.0,
-            swing: 0.0,
-            withdrawn: 0.0,
-            apart: 0.0,
-            away: 0.0,
-        };
+        let mut pose = Pose { key: self.key.max(0.0), shake: 0.0, lifted: 0.0, turn: 0.0, apart: 0.0 };
         match self.phase {
-            Phase::Typing => {}
+            Phase::Typing | Phase::Created { .. } => {}
             Phase::Closing { since } => {
-                let t = self.now - since;
-                let back = |span| 1.0 - smooth(part(t, span));
-                pose.teeth = Some(CLOSING_TEETH);
+                let back = |span| 1.0 - smooth(part(self.now - since, span));
                 pose.apart = back(MEETS);
-                pose.swing = back(SWINGS_BACK);
-                pose.pop = back(CLICKS);
-                pose.turn = back(TURNS_BACK) * std::f32::consts::FRAC_PI_2;
-                pose.aligned = back(LOOSENS);
+                pose.turn = back(TURNS_BACK);
+                pose.lifted = back(LOOSENS);
             }
-            Phase::Arriving { since } => {
-                pose.apart = 1.0 - smooth(part(self.now - since, MEETS));
-                pose.away = pose.apart;
-            }
+            Phase::Arriving { since } => pose.apart = 1.0 - smooth(part(self.now - since, MEETS)),
             Phase::Refused { since, .. } => {
-                let t = self.now - since;
-                let held = part(t, (0.0, HELD));
-                pose.refused = 1.0 - smooth(part(t, (HELD, REFUSED)));
-                pose.turn = 0.16 * (held * std::f32::consts::PI * 5.0).sin() * (1.0 - held);
-                pose.key = (pose.key + 0.09 * (held * 34.0).sin() * (1.0 - held)).max(0.0);
+                let held = part(self.now - since, (0.0, HELD));
+                pose.shake = (held * std::f32::consts::PI * 5.0).sin() * (1.0 - held);
             }
-            Phase::Open { since, teeth } => {
+            Phase::Open { since, .. } => {
                 let t = self.now - since;
-                pose.teeth = Some(teeth);
-                pose.aligned = smooth(part(t, ALIGN));
-                pose.turn = smooth(part(t, TURN)) * std::f32::consts::FRAC_PI_2;
-                pose.pop = Spring::new(0.3, 0.45).sample(0.0, 0.0, 1.0, (t - POP).max(0.0) as f32).0;
-                pose.swing = smooth(part(t, SWING));
-                pose.withdrawn = part(t, WITHDRAW).powi(2);
-                pose.apart = smooth(part(t, (PARTS, PARTED)));
+                pose.lifted = 1.0 - (1.0 - part(t, LIFT)).powi(3);
+                pose.turn = smooth(part(t, TURN));
+                pose.apart = smooth(part(t, PARTS));
             }
         }
         pose
@@ -238,8 +250,8 @@ mod tests {
         run(&mut lock, 0.0, 1.5, 6);
         lock.refuse(6);
         let film = run(&mut lock, 1.5, 0.3, 0);
-        assert!(film.iter().all(|pose| pose.key > 5.8 && pose.teeth.is_none()));
-        assert!(film.iter().any(|pose| pose.turn.abs() > 0.05));
+        assert!(film.iter().all(|pose| pose.key > 5.8 && pose.apart == 0.0));
+        assert!(film.iter().any(|pose| pose.shake.abs() > 0.3));
         run(&mut lock, 1.8, 2.0, 0);
         assert_eq!(lock.pose(), Unlocking::default().pose());
     }
@@ -251,25 +263,25 @@ mod tests {
         lock.open(6);
         let film = run(&mut lock, 1.5, 1.6, 0);
         let first = |test: fn(&Pose) -> bool| film.iter().position(test).unwrap();
-        let aligned = first(|pose| pose.aligned == 1.0);
-        let turned = first(|pose| pose.turn > 1.57);
-        let swung = first(|pose| pose.swing == 1.0);
+        let lifted = first(|pose| pose.lifted == 1.0);
+        let turned = first(|pose| pose.turn == 1.0);
         let gone = first(|pose| pose.apart == 1.0);
-        assert!(aligned < first(|pose| pose.turn > 0.1) && turned < swung && swung < gone, "{aligned} {turned} {swung} {gone}");
+        assert!(lifted < turned && turned < gone, "{lifted} {turned} {gone}");
+        assert!(film[turned].apart < 0.01, "the halves part only once the key is flat");
         assert!(film.windows(2).all(|two| two[0].turn <= two[1].turn && two[0].apart <= two[1].apart));
         assert!(film.iter().all(|pose| pose.key == 6.0));
         assert!(!lock.covers_page());
-        run(&mut lock, 3.1, 0.3, 0);
+        run(&mut lock, 3.1, 1.5, 0);
         assert_eq!(lock.pose(), Unlocking::default().pose(), "the length of the password is forgotten");
-        assert!(!lock.step(3.5, 0, false));
+        assert!(!lock.step(4.7, 0, false));
     }
 
     #[test]
     fn closing_goes_back_to_the_empty_lock_and_typing_cuts_it_short() {
         let mut lock = Unlocking::closing();
-        assert_eq!((lock.pose().apart, lock.pose().swing), (1.0, 1.0));
+        assert_eq!((lock.pose().apart, lock.pose().turn), (1.0, 1.0));
         let film = run(&mut lock, 0.0, 3.0, 0);
-        let parts = |pose: &Pose| [pose.apart, pose.swing, pose.pop, pose.turn, pose.aligned];
+        let parts = |pose: &Pose| [pose.apart, pose.turn, pose.lifted];
         assert!(film.windows(2).all(|two| parts(&two[0]).iter().zip(parts(&two[1])).all(|(a, b)| *a >= b)));
         assert_eq!(lock.pose(), Unlocking::default().pose());
         assert!(!lock.step(3.1, 0, false));
@@ -277,7 +289,7 @@ mod tests {
         for mut lock in [Unlocking::closing(), Unlocking::arriving_from_vaults()] {
             run(&mut lock, 0.0, 0.1, 0);
             lock.step(0.12, 1, false);
-            assert_eq!((lock.pose().apart, lock.pose().turn, lock.pose().away), (0.0, 0.0, 0.0));
+            assert_eq!((lock.pose().apart, lock.pose().turn), (0.0, 0.0));
         }
     }
 
@@ -288,6 +300,24 @@ mod tests {
         assert_eq!(lock.pose().key, 7.0);
         lock.refuse(7);
         lock.step(0.2, 0, true);
-        assert_eq!((lock.pose().key, lock.pose().refused), (0.0, 0.0));
+        assert_eq!((lock.pose().key, lock.pose().shake), (0.0, 0.0));
+    }
+
+    #[test]
+    fn the_door_of_a_new_vault_opens_before_the_camera_arrives() {
+        let mut lock = Unlocking::default();
+        lock.create(17);
+        let doors: Vec<Door> = (1..=200)
+            .map_while(|frame| {
+                lock.step(frame as f64 / 60.0, 0, false);
+                lock.door().map(|(door, _)| door)
+            })
+            .collect();
+        let first = |test: fn(&Door) -> bool| doors.iter().position(test).unwrap();
+        assert!(first(|door| door.retracted == 1.0) < first(|door| door.open > 0.01), "bolts leave before it swings");
+        assert!(first(|door| door.open == 1.0) < first(|door| door.near == 1.0));
+        assert!(!lock.covers_page() && lock.arriving() > 0.0);
+        run(&mut lock, 200.0 / 60.0, 1.0, 0);
+        assert!(lock.door().is_none());
     }
 }
