@@ -10,6 +10,11 @@ use crate::ui::state::{Session, State};
 use crate::ui::theme::{self, BODY, DISPLAY, HEADLINE, TITLE};
 use crate::ui::{format, icons, layout};
 
+/// Largest size of the dial and its settings, which stay together in the middle of a bigger window.
+const BLOCK: (f32, f32) = (1200.0, 640.0);
+/// Height of the length control under the dial, with the gap between them.
+const STEPPER: f32 = 68.0;
+
 pub fn view(session: &Session) -> El {
     let (width, height) = (layout::page_width(), layout::size().1);
     let (compact, margin) = (layout::compact(), layout::margin());
@@ -27,17 +32,30 @@ pub fn view(session: &Session) -> El {
             .child(text(label).font(BODY).color(theme::text_on_identity()).a11y_hidden())
     };
     let length = session.generated.chars().count();
-    let fit = (width - margin * 2.0) / length.max(1) as f32;
+    let block = if compact { width - margin * 2.0 } else { (width - margin * 2.0).min(BLOCK.0) };
+    let fit = block / length.max(1) as f32;
     // On a phone a long password goes on to the next line instead of shrinking.
-    let cell = if compact { fit.clamp(20.0, 32.0) } else { fit.min(32.0) };
-    let line = if cell > fit { 32.0 } else { 56.0 };
-    let mut letters = row().key("letters").px(margin).a11y_hidden();
+    let cell = if compact { fit.clamp(20.0, 32.0) } else { fit.min(48.0) };
+    let line = if !compact {
+        72.0
+    } else if cell > fit {
+        32.0
+    } else {
+        56.0
+    };
+    let mut letters = row().key("letters").a11y_hidden();
     if compact {
-        letters = letters.flex_wrap().pt(16.0).pb(16.0);
+        letters = letters.px(margin).flex_wrap().pt(16.0).pb(16.0);
     }
+    let font = match cell {
+        ..20.0 => BODY,
+        ..34.0 => TITLE,
+        ..48.0 => HEADLINE,
+        _ => DISPLAY,
+    };
     let letter = |c: char| {
         text(c.to_string())
-            .font(if cell < 20.0 { BODY } else { TITLE })
+            .font(font)
             .color(theme::text_on_secret())
             .size(cell, line)
             .align(rune::Align::Center)
@@ -68,21 +86,17 @@ pub fn view(session: &Session) -> El {
             s.generate();
         },
     );
-    let mut wheel =
-        dial(if compact { 220.0 } else { (height * 0.37).clamp(220.0, 300.0) }, length, session.dial, session.trimming);
+    let band = (height * 0.2).clamp(150.0, 260.0);
+    let room = (height - band - margin * 2.0).min(BLOCK.1);
+    let size = if compact { 220.0 } else { (room - STEPPER).min(width * 0.36) };
+    let mut wheel = dial(size, length, session.dial, session.trimming);
     if !options.by_words {
         wheel = wheel.cursor(Cursor::Grab).help("Gire para mudar o tamanho").on_drag(turn);
     }
-    let options = col().key("options").min_w(0.0).gap(32.0).child(characters).child(stepper(
-        Side::Identity,
-        "length",
-        "Tamanho da senha",
-        &format::size(&options),
-        |s, by| {
-            s.change_length(by);
-            s.generate();
-        },
-    ));
+    let sizes = stepper(Side::Identity, "length", "Tamanho da senha", &format::size(&options), |s, by| {
+        s.change_length(by);
+        s.generate();
+    });
     if compact {
         let made = col().fill(theme::surface_secret()).child(row().px(margin).pt(12.0).child(mode)).child(letters);
         return col()
@@ -98,34 +112,27 @@ pub fn view(session: &Session) -> El {
                     .gap(28.0)
                     .child(result(session))
                     .child(row().w_full().justify_center().child(wheel))
-                    .child(options)
+                    .child(col().key("options").min_w(0.0).gap(32.0).child(characters).child(sizes))
                     .child(previous(session)),
             );
     }
-    let machine = col()
+    let made = col().w(block).h_full().justify_between().child(row().child(mode)).child(letters);
+    let mut side = col().grow(1.0).min_w(0.0).h_full().gap(28.0).child(result(session));
+    if !options.by_words {
+        side = side.child(characters);
+    }
+    let machine = row()
         .key("machine")
-        .child(
-            col()
-                .h(150.0)
-                .fill(theme::surface_secret())
-                .justify_between()
-                .child(row().px(24.0).pt(16.0).child(mode))
-                .child(letters),
-        )
-        .child(
-            row()
-                .padding(24.0)
-                .gap(48.0)
-                .center_y()
-                .fill(theme::surface_identity())
-                .child(wheel)
-                .child(options.grow(1.0)),
-        );
+        .w(block)
+        .h((size + STEPPER).max(460.0).min(room))
+        .gap(64.0)
+        .child(col().gap(24.0).child(wheel).child(row().justify_center().child(sizes)))
+        .child(side.child(previous(session)));
     col()
         .h_full()
         .fill(theme::surface_identity())
-        .child(machine)
-        .child(row().grow(1.0).min_h(0.0).gap(48.0).padding(24.0).child(result(session)).child(previous(session)))
+        .child(row().w_full().h(band).pt(16.0).pb(12.0).justify_center().fill(theme::surface_secret()).child(made))
+        .child(row().w_full().grow(1.0).min_h(0.0).center().child(machine))
 }
 
 /// Clockwise adds characters, and the dial stops with the hand at the shortest and the longest.
@@ -164,9 +171,7 @@ fn result(session: &Session) -> El {
         _ => ("Muito forte", format!("{bits} bits de sorteio")),
     };
     let compact = layout::compact();
-    let side = col().gap(16.0).justify_center();
-    let side = if compact { side.w_full() } else { side.w(440.0).h_full() };
-    side.child(
+    col().w_full().gap(16.0).child(
         text(title).key("rating").font(if compact { HEADLINE } else { DISPLAY }).color(theme::text_on_identity()),
     )
     .child(text(detail).font(if compact { BODY } else { TITLE }).color(theme::text_on_identity_muted()).wrap())
@@ -201,10 +206,10 @@ fn previous(session: &Session) -> El {
     list = if layout::compact() {
         list.w_full()
     } else {
-        list.grow(1.0).min_w(0.0).h_full().scroll(ScrollSpec::default())
+        list.w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default())
     };
     if session.previous.is_empty() {
-        return list.justify_center().child(blank("Anteriores", "As senhas que você descartar aqui ficam à mão até o cofre ser bloqueado."));
+        return list.child(blank("Anteriores", "As senhas que você descartar aqui ficam à mão até o cofre ser bloqueado."));
     }
     list = list.child(
         text("As anteriores somem quando o cofre é bloqueado.")
