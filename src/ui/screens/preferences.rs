@@ -30,6 +30,7 @@ pub fn view(state: &State) -> El {
         .child(setting(
             "Tema",
             segmented(
+                Side::Secret,
                 "theme",
                 "Tema",
                 &[
@@ -58,6 +59,7 @@ pub fn view(state: &State) -> El {
         .child(setting(
             "Ordem das listas",
             segmented(
+                Side::Secret,
                 "order",
                 "Ordem das listas",
                 &[(Order::Name, "Nome"), (Order::Recent, "Mais recentes")],
@@ -71,6 +73,7 @@ pub fn view(state: &State) -> El {
         .child(setting(
             "Ao abrir o cofre, mostrar",
             segmented(
+                Side::Secret,
                 "start-page",
                 "Ao abrir o cofre, mostrar",
                 &[(Start::Home, "Geral"), (Start::Passwords, "Senhas"), (Start::LastPage, "Última página")],
@@ -85,6 +88,7 @@ pub fn view(state: &State) -> El {
         .child(setting(
             "Senhas novas",
             segmented(
+                Side::Secret,
                 "by-words",
                 "Senhas novas",
                 &[(false, "Caracteres"), (true, "Palavras")],

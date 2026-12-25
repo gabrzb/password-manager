@@ -13,6 +13,7 @@ pub fn view(session: &Session) -> El {
     let (compact, margin) = (layout::compact(), layout::margin());
     let (dial, options) = (Dial::on_page(), session.options);
     let mode = segmented(
+        Side::Secret,
         "by-words",
         "Tipo de senha",
         &[(false, "Caracteres"), (true, "Palavras")],

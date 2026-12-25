@@ -14,7 +14,7 @@ pub mod vaults;
 
 use rune::{Color, El, Icon, col, el, icon, row, text};
 
-use super::components::{name_side, section, split};
+use super::components::{Side, name_side, section, split};
 use super::layout;
 use super::theme::{self, BODY, DISPLAY, HEADLINE, TITLE};
 
@@ -126,6 +126,36 @@ fn empty(glyph: &'static Icon, color: Color, title: &str, hint: &str, buttons: i
     split(name_side().h_full().justify_center().child(left), col().h_full().justify_center().child(right))
         .key("empty")
         .h_full()
+}
+
+/// The search of a page, over its list on a phone.
+fn phone_search(search: El) -> El {
+    el().px(16.0).pt(8.0).pb(8.0).fill(theme::surface_identity()).child(search.w_full().h(44.0))
+}
+
+/// An underlined setting. `wide` controls go under their label on a phone.
+fn setting_line(side: Side, label: &str, wide: bool, control: El) -> El {
+    let (ink, border) = match side {
+        Side::Identity => (theme::text_on_identity(), theme::border_on_identity()),
+        Side::Secret => (theme::text_on_secret(), theme::border_on_secret()),
+    };
+    let compact = layout::compact();
+    let name = text(label).font(BODY).color(ink).a11y_hidden();
+    let line = if wide && compact {
+        col().pt(16.0).pb(14.0).gap(8.0).child(name).child(control.w_full())
+    } else {
+        row()
+            .min_h(if compact { 64.0 } else { 72.0 })
+            .pt(8.0)
+            .pb(8.0)
+            .gap(8.0)
+            .center_y()
+            .justify_between()
+            .flex_wrap()
+            .child(name)
+            .child(control)
+    };
+    line.key(format!("setting-{label}")).w_full().border_sides([0.0, 0.0, 1.0, 0.0], border)
 }
 
 fn setting(label: &str, control: El) -> El {
